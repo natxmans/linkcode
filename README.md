@@ -26,11 +26,19 @@ Au bout des 100 leçons, ta page est complète : tu peux la personnaliser et la 
 - 🎁 Coffres d'unité, 🏆 ligue de la semaine, 🛒 boutique (tenues de Bip), 🏅 19 succès
 - 💪 Entraînement : corrige tes erreurs, express, défi chrono
 
-Ta progression est gardée dans ton navigateur (rien n'est envoyé sur Internet).
+## ☁️ Compte en ligne (facultatif)
+
+Sans compte, ta progression reste dans ton navigateur et rien n'est envoyé sur Internet.
+Avec un compte (Profil → Compte en ligne : **juste un pseudo et un mot de passe, pas d'e-mail ni de vrai nom**),
+ta partie est sauvegardée sur le serveur Natx Code et tu la retrouves sur un autre appareil (PC, téléphone…).
+Tu peux aussi recevoir des cadeaux de l'équipe, et supprimer ton compte quand tu veux.
 
 ## Les fichiers
 
 - `index.html` — la page
 - `style.css` — le style (clair et sombre)
 - `js/cours-python.js`, `js/cours-javascript.js`, `js/cours-html.js` — le contenu des leçons
-- `js/app.js` — le moteur du jeu
+- `js/commun.js` — listes partagées (succès, tenues, morceaux de page, sauvegarde)
+- `js/app.js` — le moteur du jeu (et le compte en ligne)
+- `admin.html`, `js/admin.js` — le panel admin (protégé par un code ; onglet « Serveur » = comptes en ligne)
+- `serveur/` — le serveur des comptes (Python, voir `serveur/LISEZMOI.md`)

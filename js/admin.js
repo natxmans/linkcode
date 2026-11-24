@@ -10,7 +10,8 @@ const CLE_CODE = 'natxcode-admin';
 const CLE_SESSION = 'natxcode-admin-ok';
 const ONGLETS = [
   ['tableau', '📊', 'Tableau de bord'], ['joueur', '👤', 'Joueur'], ['lecons', '📚', 'Leçons'], ['contenu', '🔎', 'Contenu'],
-  ['verif', '✅', 'Vérificateur'], ['succes', '🏅', 'Succès & tenues'], ['sauvegarde', '💾', 'Sauvegarde'], ['securite', '🔐', 'Sécurité']
+  ['verif', '✅', 'Vérificateur'], ['succes', '🏅', 'Succès & tenues'], ['sauvegarde', '💾', 'Sauvegarde'], ['serveur', '🌐', 'Serveur'],
+  ['securite', '🔐', 'Sécurité']
 ];
 const NOMS_TYPES = { qcm: 'QCM', ordre: 'Remettre dans l\'ordre', trou: 'Trous', paires: 'Paires', ecrire: 'Écrire', sortie: 'Deviner la sortie', code: 'Code JS exécuté', html: 'Page HTML' };
 
@@ -108,10 +109,11 @@ function rendre() {
     </nav>
     <main class="adm-centre">
       ${partieExiste() ? '' : '<div class="adm-alerte">ℹ️ Aucune partie n\'est encore enregistrée dans ce navigateur. Ouvre le jeu et termine l\'accueil, ou modifie quand même les valeurs ici : une partie sera créée.</div>'}
-      ${({ tableau: vueTableau, joueur: vueJoueur, lecons: vueLecons, contenu: vueContenu, verif: vueVerif, succes: vueSucces, sauvegarde: vueSauvegarde, securite: vueSecurite })[onglet]()}
+      ${({ tableau: vueTableau, joueur: vueJoueur, lecons: vueLecons, contenu: vueContenu, verif: vueVerif, succes: vueSucces, sauvegarde: vueSauvegarde, serveur: vueServeur, securite: vueSecurite })[onglet]()}
     </main>
   </div>`;
   if (onglet === 'contenu') majContenu();
+  if (onglet === 'serveur') chargerServeur();
 }
 const titre = (e, t, sous) => `<div class="adm-titre"><span class="gros-emoji" style="font-size:40px">${e}</span><h1>${t}</h1></div><p class="adm-sous">${sous}</p>`;
 const stat = (e, v, t) => `<div class="stat-carte"><span class="e">${e}</span><div><b>${esc(v)}</b><small>${esc(t)}</small></div></div>`;
@@ -555,7 +557,322 @@ document.addEventListener('submit', async e => {
 window.addEventListener('storage', ev => {
   if (ev.key !== CLE) return;
   S = N.charger();
+  if (onglet === 'serveur') return; // l'onglet Serveur ne montre pas la partie de ce navigateur
   if (!document.activeElement || !document.activeElement.matches('input, textarea, select')) rendre();
+});
+
+/* ======================================================================
+   🌐 SERVEUR — les comptes joueurs en ligne (API du dossier serveur/, voir serveur/LISEZMOI.md)
+   Connexion avec le compte admin du SERVEUR (créé par « api.py creer-admin »), pas avec le code du panel.
+   ====================================================================== */
+const API_SERVEUR = (() => {
+  // pour les tests en local : localStorage.setItem('natxcode-api', 'http://127.0.0.1:8832/natxcode')
+  try { const x = localStorage.getItem('natxcode-api'); if (x && /^https?:\/\/[\w.:-]+(\/[\w-]+)*\/?$/.test(x)) return x.replace(/\/$/, ''); } catch (e) { /* rien */ }
+  return 'https://chrysalide.alwaysdata.net/natxcode';
+})();
+const CLE_ADMIN_SRV = 'natxcode-admin-serveur'; // sessionStorage : oublié à la fermeture du navigateur
+let srvSous = 'tableau';
+let srvJoueur = null;
+let srvQ = '', srvTri = 'vu', srvPage = 0;
+let srvAppel = 0;
+let srvMinuteurQ = null;
+const jetonSrv = () => { try { return sessionStorage.getItem(CLE_ADMIN_SRV) || ''; } catch (e) { return ''; } };
+const ecrireJetonSrv = j => { try { if (j) sessionStorage.setItem(CLE_ADMIN_SRV, j); else sessionStorage.removeItem(CLE_ADMIN_SRV); } catch (e) { /* rien */ } };
+const quand = t => t ? new Date(t * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+const ilYa = t => {
+  if (!t) return 'jamais';
+  const s = Date.now() / 1000 - t;
+  if (s < 120) return 'à l\'instant';
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
+  return `il y a ${Math.round(s / 86400)} j`;
+};
+
+async function apiSrv(chemin, { methode = 'GET', corps } = {}) {
+  const h = {};
+  if (corps !== undefined) h['Content-Type'] = 'application/json';
+  const j = jetonSrv();
+  if (j) h['X-Admin'] = j;
+  let r;
+  try {
+    r = await fetch(API_SERVEUR + chemin, { method: methode, headers: h, body: corps !== undefined ? JSON.stringify(corps) : undefined, cache: 'no-store' });
+  } catch (e) {
+    const err = new Error('Serveur injoignable (pas encore en ligne, ou pas de connexion Internet).'); err.code = 0; throw err;
+  }
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* vide */ }
+  if (r.status === 401 && chemin.startsWith('/api/admin/') && chemin !== '/api/admin/connexion') ecrireJetonSrv(null);
+  if (!r.ok) { const err = new Error(d.erreur || `Erreur ${r.status}`); err.code = r.status; throw err; }
+  return d;
+}
+
+function vueServeur() {
+  const intro = titre('🌐', 'Serveur', `Les comptes joueurs en ligne : tous les joueurs qui ont créé un compte, sur tous leurs appareils.<br>
+    <span class="srv-etat"><i id="srv-pastille"></i><span id="srv-etat-txt">Vérification du serveur…</span></span>`);
+  if (!jetonSrv()) {
+    return intro + `<div class="carte" style="max-width:480px"><h3>Connexion admin du serveur</h3>
+      <p>Ce n'est pas le code du panel : c'est le compte admin créé sur le serveur (commande <code>api.py creer-admin</code>, voir serveur/LISEZMOI.md).</p>
+      <form id="form-serveur" class="form-compte" autocomplete="on">
+        <input class="saisie" id="srv-id" placeholder="Identifiant" autocomplete="username" required>
+        <input class="saisie" type="password" id="srv-mdp" placeholder="Mot de passe" autocomplete="current-password" required>
+        <p class="erreur-code"></p>
+        <button class="btn btn-large" type="submit">Se connecter au serveur</button>
+      </form></div>`;
+  }
+  return intro + `<div class="srv-sous">
+      ${[['tableau', '📊 Tableau'], ['joueurs', '👥 Joueurs'], ['cadeaux', '🎁 Cadeaux'], ['annonce', '📢 Annonce'], ['journal', '📜 Journal']]
+        .map(([id, n]) => `<button class="${srvSous === id && !srvJoueur ? 'actif' : ''}" data-act="srv-sous" data-id="${id}">${n}</button>`).join('')}
+      <button data-act="srv-deconnexion" style="margin-left:auto">🚪 Déconnexion du serveur</button>
+    </div>
+    <div id="srv-zone"><div class="vide-msg">Chargement…</div></div>`;
+}
+
+async function chargerServeur() {
+  apiSrv('/api/sante').then(d => pastille(true, `Serveur en ligne (API v${d.version}) · ${API_SERVEUR}`))
+    .catch(e => pastille(false, e.message));
+  if (!jetonSrv()) return;
+  const n = ++srvAppel;
+  const focus = document.activeElement && document.activeElement.id;
+  let html;
+  try {
+    html = srvJoueur ? await vueSrvJoueur(srvJoueur)
+      : await ({ tableau: vueSrvTableau, joueurs: vueSrvJoueurs, cadeaux: vueSrvCadeaux, annonce: vueSrvAnnonce, journal: vueSrvJournal })[srvSous]();
+  } catch (e) {
+    if (e.code === 401) { toast('🔒', 'Session du serveur expirée', 'Reconnecte-toi.'); if (onglet === 'serveur') rendre(); return; }
+    if (e.code === 404 && srvJoueur) { srvJoueur = null; toast('🤔', e.message); if (onglet === 'serveur') rendre(); return; }
+    html = `<div class="adm-alerte">⚠️ ${esc(e.message)}</div>`;
+  }
+  const z = $('#srv-zone');
+  if (!z || n !== srvAppel || onglet !== 'serveur') return; // une réponse plus récente est déjà arrivée
+  z.innerHTML = html;
+  if (focus === 'srv-q' && $('#srv-q')) { const i = $('#srv-q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+function pastille(ok, texte) {
+  const p = $('#srv-pastille'), t = $('#srv-etat-txt');
+  if (p) p.className = ok ? 'ok' : 'ko';
+  if (t) t.textContent = texte;
+}
+
+function tableJoueurs(liste) {
+  return `<div class="adm-tableau-wrap"><table class="adm-table">
+    <tr><th>Pseudo</th><th>XP</th><th>Leçons</th><th>Série</th><th>💎</th><th>Vu</th><th class="col-morceau">Inscrit</th></tr>
+    ${liste.map(j => `<tr class="cliquable" data-act="srv-ouvrir" data-id="${j.id}" title="Ouvrir la fiche">
+      <td><b>${esc(j.pseudo)}</b>${j.bloque ? ' <span class="statut non">🚫 bloqué</span>' : ''}${j.mdp_provisoire ? ' 🔑' : ''}</td>
+      <td>${j.xp}</td><td>${j.lecons}</td><td>${j.serie}</td><td>${j.gemmes}</td><td>${ilYa(j.vu_le)}</td><td class="col-morceau">${quand(j.cree_le)}</td></tr>`).join('')}
+  </table></div>`;
+}
+
+async function vueSrvTableau() {
+  const d = await apiSrv('/api/admin/tableau');
+  const jours = [];
+  for (let i = 13; i >= 0; i--) {
+    const dt = new Date(); dt.setDate(dt.getDate() - i);
+    const k = jour(dt), x = d.par_jour.find(p => p.jour === k);
+    jours.push({ n: x ? x.n : 0, j: ['D', 'L', 'M', 'M', 'J', 'V', 'S'][dt.getDay()] });
+  }
+  const max = Math.max(1, ...jours.map(x => x.n));
+  return `<div class="adm-grille">
+      ${stat('👥', d.comptes, 'comptes')}${stat('🟢', d.actifs_jour, 'joueurs aujourd\'hui')}${stat('📅', d.actifs_7j, 'actifs sur 7 jours')}
+      ${stat('🗓️', d.actifs_30j, 'actifs sur 30 jours')}${stat('✨', d.nouveaux_7j, 'nouveaux comptes (7 jours)')}${stat('📚', d.lecons, 'leçons terminées en tout')}
+      ${stat('⚡', d.xp, 'XP en tout')}${stat('🚫', d.bloques, 'comptes bloqués')}
+    </div>
+    ${d.annonce && d.annonce.active ? `<div class="adm-alerte">📢 Annonce affichée dans le jeu : « ${esc(d.annonce.texte)} »</div>` : ''}
+    <h2 class="adm-section">Joueurs par jour (14 jours)</h2>
+    <div class="carte"><div class="graphe">${jours.map((x, i) => `<div class="col${i === 13 ? ' auj' : ''}"><span class="v">${x.n || ''}</span><div class="bar" style="height:${Math.round(100 * x.n / max)}%"></div><span class="j">${x.j}</span></div>`).join('')}</div></div>
+    <h2 class="adm-section">Top 10 en XP</h2>
+    ${d.top.length ? tableJoueurs(d.top) : '<div class="vide-msg">Aucun compte pour l\'instant.</div>'}`;
+}
+
+async function vueSrvJoueurs() {
+  const d = await apiSrv(`/api/admin/joueurs?q=${encodeURIComponent(srvQ)}&tri=${encodeURIComponent(srvTri)}&page=${srvPage}`);
+  const pages = Math.ceil(d.total / 50);
+  return `<div class="adm-actions" style="align-items:end">
+      <label class="adm-champ" style="flex:1;min-width:200px">Rechercher un pseudo<input id="srv-q" type="search" value="${esc(srvQ)}" placeholder="Pseudo…" autocomplete="off"></label>
+      <label class="adm-champ">Trier par<select id="srv-tri">${[['vu', 'Dernière visite'], ['xp', 'XP'], ['lecons', 'Leçons'], ['serie', 'Série'], ['cree', 'Inscription'], ['pseudo', 'Pseudo']]
+        .map(([v, n]) => `<option value="${v}" ${srvTri === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    </div>
+    <p class="adm-sous">${d.total} joueur${d.total > 1 ? 's' : ''}${pages > 1 ? ` · page ${srvPage + 1}/${pages}` : ''}</p>
+    ${d.joueurs.length ? tableJoueurs(d.joueurs) : '<div class="vide-msg">Aucun joueur.</div>'}
+    ${pages > 1 ? `<div class="adm-actions"><button class="btn btn-petit btn-blanc" data-act="srv-page" data-p="${srvPage - 1}" ${srvPage ? '' : 'disabled'}>← Précédents</button>
+      <button class="btn btn-petit btn-blanc" data-act="srv-page" data-p="${srvPage + 1}" ${srvPage + 1 < pages ? '' : 'disabled'}>Suivants →</button></div>` : ''}`;
+}
+
+async function vueSrvJoueur(id) {
+  const d = await apiSrv('/api/admin/joueurs/' + id);
+  const j = d.joueur;
+  const p = esc(j.pseudo);
+  return `<button class="btn btn-petit btn-blanc" data-act="srv-retour">← Tous les joueurs</button>
+    <div class="adm-titre" style="margin:14px 0 6px;flex-wrap:wrap"><h1 style="font-size:25px">${p}</h1>
+      ${j.bloque ? '<span class="statut non">🚫 Bloqué</span>' : '<span class="statut oui">Actif</span>'}${j.mdp_provisoire ? '<span class="statut non">🔑 mot de passe provisoire</span>' : ''}</div>
+    ${j.bloque && j.motif_blocage ? `<p class="adm-sous">Motif du blocage : ${esc(j.motif_blocage)}</p>` : ''}
+    <div class="adm-grille">
+      ${stat('⚡', j.xp, 'XP')}${stat('📚', j.lecons, 'leçons terminées')}${stat('🔥', j.serie, 'série')}${stat('💎', j.gemmes, 'gemmes')}
+      ${stat('👀', ilYa(j.vu_le), 'dernière visite')}${stat('🗓️', d.visites.length, 'jours joués (sur les 60 derniers)')}
+      ${stat('📅', quand(j.cree_le), 'inscription')}${stat('☁️', quand(j.maj_le), 'dernière sauvegarde')}
+    </div>
+    <div class="carte">${COURS.map(c => { const n = j.cours[c.id] || 0, t = leconsPlates(c).length; return `<div class="mes-cours"><span class="e">${c.emoji}</span><div class="txt"><b>${esc(c.nom)}</b> <small style="color:var(--texte2)">· ${n}/${t} leçons</small><div class="barre violet"><div style="width:${Math.min(100, Math.round(100 * n / t))}%"></div></div></div></div>`; }).join('')}</div>
+    <h2 class="adm-section">Actions</h2>
+    <div class="adm-actions">
+      <button class="btn" data-act="srv-donner" data-id="${j.id}" data-pseudo="${p}">🎁 Donner gemmes / vies</button>
+      <button class="btn btn-blanc" data-act="srv-mdp" data-id="${j.id}" data-pseudo="${p}">🔑 Mot de passe provisoire</button>
+      <button class="btn btn-blanc" data-act="srv-renommer" data-id="${j.id}" data-pseudo="${p}">✏️ Renommer</button>
+      ${j.bloque ? `<button class="btn btn-vert" data-act="srv-debloquer" data-id="${j.id}" data-pseudo="${p}">✅ Débloquer</button>`
+        : `<button class="btn btn-rouge" data-act="srv-bloquer" data-id="${j.id}" data-pseudo="${p}">🚫 Bloquer</button>`}
+      <button class="btn btn-fantome" data-act="srv-supprimer" data-id="${j.id}" data-pseudo="${p}">🗑️ Supprimer le compte</button>
+    </div>
+    <h2 class="adm-section">Cadeaux envoyés à ${p}</h2>
+    ${d.cadeaux.length ? `<div class="adm-tableau-wrap"><table class="adm-table"><tr><th>Envoyé</th><th>💎</th><th>❤️</th><th>Message</th><th>État</th></tr>
+      ${d.cadeaux.map(g => `<tr><td>${quand(g.cree_le)}</td><td>${g.gemmes}</td><td>${g.vies}</td><td>${esc(g.message || '—')}</td>
+        <td>${g.annule_le ? '<span class="statut non">annulé</span>' : g.recu_le ? `<span class="statut oui">reçu ${ilYa(g.recu_le)}</span>` : '<span class="statut non">en attente</span>'}</td></tr>`).join('')}
+      </table></div>` : '<p class="adm-sous">Aucun cadeau personnel (les cadeaux « pour tous » sont dans l\'onglet Cadeaux).</p>'}
+    <details class="lecon-adm" style="margin-top:16px"><summary>Voir la partie complète (sauvegarde JSON)</summary><pre class="code json-lecture">${esc(JSON.stringify(d.etat, null, 2) || 'Aucune partie enregistrée.')}</pre></details>`;
+}
+
+async function vueSrvCadeaux() {
+  const d = await apiSrv('/api/admin/cadeaux');
+  return `<div class="carte"><h3>🎁 Envoyer un cadeau</h3>
+      <form id="form-srv-cadeau" class="adm-form" autocomplete="off">
+        <label class="adm-champ">Pour<select id="srvc-cible"><option value="tous">Tous les joueurs</option><option value="joueur">Un joueur</option></select></label>
+        <label class="adm-champ">Pseudo (si « un joueur »)<input id="srvc-pseudo" maxlength="20" placeholder="Pseudo"></label>
+        <label class="adm-champ">💎 Gemmes<input id="srvc-gemmes" type="number" min="0" max="100000" value="50"></label>
+        <label class="adm-champ">❤️ Vies (0 à 5)<input id="srvc-vies" type="number" min="0" max="5" value="0"></label>
+        <label class="adm-champ" style="grid-column:1/-1">Message (facultatif, 200 caractères)<input id="srvc-message" maxlength="200" placeholder="Bravo pour ta série !"></label>
+        <p class="erreur-code" style="grid-column:1/-1;margin:0"></p>
+        <div><button class="btn btn-vert" type="submit">Envoyer</button></div>
+      </form>
+      <p class="adm-sous" style="margin:10px 0 0">Les joueurs le reçoivent à leur prochaine visite (s'ils ont un compte). Un cadeau « pour tous » arrive aussi aux nouveaux comptes pendant 30 jours.</p></div>
+    <h2 class="adm-section">Derniers cadeaux</h2>
+    ${d.cadeaux.length ? `<div class="adm-tableau-wrap"><table class="adm-table"><tr><th>Envoyé</th><th>Pour</th><th>💎</th><th>❤️</th><th>Message</th><th>Reçu par</th><th></th></tr>
+      ${d.cadeaux.map(g => `<tr><td>${quand(g.cree_le)}<br><small style="color:var(--texte2)">par ${esc(g.cree_par || '?')}</small></td>
+        <td>${g.tous ? '<b>Tous</b>' : esc(g.pour || '(compte supprimé)')}</td><td>${g.gemmes}</td><td>${g.vies}</td><td>${esc(g.message || '—')}</td>
+        <td>${g.recus} joueur${g.recus > 1 ? 's' : ''}</td>
+        <td>${g.annule_le ? '<span class="statut non">annulé</span>' : `<button class="btn btn-petit btn-fantome" data-act="srv-annuler-cadeau" data-id="${g.id}">Annuler</button>`}</td></tr>`).join('')}
+      </table></div>` : '<div class="vide-msg">Aucun cadeau envoyé pour l\'instant.</div>'}`;
+}
+
+async function vueSrvAnnonce() {
+  const a = (await apiSrv('/api/admin/annonce')).annonce || {};
+  return `<div class="carte"><h3>📢 Annonce dans le jeu</h3>
+      <p>Elle s'affiche une fois à chaque joueur (avec ou sans compte) à l'ouverture du jeu. Changer le texte la fait réapparaître.</p>
+      <form id="form-srv-annonce" class="form-compte" autocomplete="off">
+        <textarea class="saisie" id="srva-texte" maxlength="300" rows="3" placeholder="Ex. : 20 nouvelles leçons de Python sont arrivées !" style="font-family:inherit">${esc(a.texte || '')}</textarea>
+        <label class="adm-champ">Style<select id="srva-style">${[['info', '📢 Info'], ['fete', '🎉 Fête'], ['alerte', '⚠️ Alerte']].map(([v, n]) => `<option value="${v}" ${a.style === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+        <label style="display:flex;gap:10px;align-items:center;font-weight:600"><input type="checkbox" id="srva-active" ${a.active ? 'checked' : ''}> Afficher l'annonce dans le jeu</label>
+        <p class="erreur-code"></p>
+        <div><button class="btn btn-vert" type="submit">Enregistrer</button></div>
+      </form>
+      <p class="adm-sous" style="margin:12px 0 0">${a.maj_le ? `Dernière modification ${ilYa(a.maj_le)} par ${esc(a.par || '?')} · ${a.active ? '✅ affichée' : '⏸️ pas affichée'}` : 'Aucune annonce pour l\'instant.'}</p></div>`;
+}
+
+async function vueSrvJournal() {
+  const d = await apiSrv('/api/admin/journal');
+  return d.journal.length ? `<div class="adm-tableau-wrap"><table class="adm-table"><tr><th>Quand</th><th>Admin</th><th>Action</th><th>Cible</th></tr>
+    ${d.journal.map(l => `<tr><td>${quand(l.cree_le)}</td><td>${esc(l.admin || '')}</td><td>${esc(l.action)}</td><td>${esc(l.cible || '')}</td></tr>`).join('')}
+    </table></div>` : '<div class="vide-msg">Le journal est vide.</div>';
+}
+
+function formSrv(id, titreHtml, champs, bouton, danger = false) {
+  modale(`${titreHtml}<form id="${id}" class="form-compte" autocomplete="off">${champs}<p class="erreur-code"></p>
+    <button class="btn btn-large${danger ? ' btn-rouge' : ''}" type="submit">${bouton}</button></form>
+    <div class="modale-boutons"><button class="lien" data-act="fermer">Annuler</button></div>`);
+}
+let srvCible = null; // { id, pseudo } du joueur visé par la fenêtre ouverte
+Object.assign(ACTIONS, {
+  'srv-sous': b => { srvSous = b.dataset.id; srvJoueur = null; rendre(); },
+  'srv-ouvrir': b => { srvJoueur = +b.dataset.id; rendre(); window.scrollTo(0, 0); },
+  'srv-retour': () => { srvJoueur = null; srvSous = 'joueurs'; rendre(); },
+  'srv-page': b => { srvPage = Math.max(0, +b.dataset.p); chargerServeur(); },
+  'srv-deconnexion': () => { apiSrv('/api/admin/deconnexion', { methode: 'POST' }).catch(() => { /* rien */ }); ecrireJetonSrv(null); srvJoueur = null; rendre(); },
+  'srv-donner': b => {
+    srvCible = { id: +b.dataset.id, pseudo: b.dataset.pseudo };
+    formSrv('form-srv-donner', `<div class="gros-emoji">🎁</div><h2>Cadeau pour ${esc(srvCible.pseudo)}</h2><p>Il le recevra à sa prochaine visite.</p>`,
+      `<input class="saisie" id="srvd-gemmes" type="number" min="0" max="100000" value="100" placeholder="Gemmes">
+       <input class="saisie" id="srvd-vies" type="number" min="0" max="5" value="0" placeholder="Vies (0 à 5)">
+       <input class="saisie" id="srvd-message" maxlength="200" placeholder="Message (facultatif)">`, 'Envoyer le cadeau');
+  },
+  'srv-mdp': b => {
+    const cible = { id: +b.dataset.id, pseudo: b.dataset.pseudo };
+    confirmer('Mot de passe provisoire ?', `Un nouveau mot de passe va être créé pour <b>${esc(cible.pseudo)}</b> (utile s'il a oublié le sien). Ses appareils seront déconnectés.`, 'Créer le mot de passe', async () => {
+      try {
+        const d = await apiSrv(`/api/admin/joueurs/${cible.id}/mot-de-passe`, { methode: 'POST' });
+        modale(`<div class="gros-emoji">🔑</div><h2>Mot de passe provisoire</h2><p>Donne-le à <b>${esc(d.pseudo)}</b> : il se connecte avec, puis le change dans Profil → Compte.</p>
+          <div class="srv-mdp">${esc(d.mot_de_passe)}</div><p style="font-size:14px">Il ne sera plus affiché après avoir fermé cette fenêtre.</p>
+          <div class="modale-boutons"><button class="btn" data-act="fermer">C'est noté</button></div>`);
+        chargerServeur();
+      } catch (e) { toast('⚠️', e.message); }
+    }, false);
+  },
+  'srv-renommer': b => {
+    srvCible = { id: +b.dataset.id, pseudo: b.dataset.pseudo };
+    formSrv('form-srv-renommer', `<div class="gros-emoji">✏️</div><h2>Renommer ${esc(srvCible.pseudo)}</h2><p>Par exemple si son pseudo n'est pas correct.</p>`,
+      `<input class="saisie" id="srvr-pseudo" maxlength="20" placeholder="Nouveau pseudo" value="${esc(srvCible.pseudo)}" required>`, 'Renommer');
+  },
+  'srv-bloquer': b => {
+    srvCible = { id: +b.dataset.id, pseudo: b.dataset.pseudo };
+    formSrv('form-srv-bloquer', `<div class="gros-emoji">🚫</div><h2>Bloquer ${esc(srvCible.pseudo)} ?</h2><p>Il ne pourra plus se connecter ni sauvegarder en ligne (il peut toujours jouer sans compte). Ses appareils sont déconnectés.</p>`,
+      `<input class="saisie" id="srvb-motif" maxlength="200" placeholder="Motif (il le verra)">`, 'Bloquer', true);
+  },
+  'srv-debloquer': async b => {
+    try { await apiSrv(`/api/admin/joueurs/${b.dataset.id}/bloquer`, { methode: 'POST', corps: { bloque: false } }); toast('✅', `${b.dataset.pseudo} débloqué`); chargerServeur(); }
+    catch (e) { toast('⚠️', e.message); }
+  },
+  'srv-supprimer': b => {
+    srvCible = { id: +b.dataset.id, pseudo: b.dataset.pseudo };
+    formSrv('form-srv-supprimer', `<div class="gros-emoji">🗑️</div><h2>Supprimer le compte ?</h2><p>Le compte <b>${esc(srvCible.pseudo)}</b> et sa partie en ligne seront effacés pour toujours. Pour confirmer, tape son pseudo exactement.</p>`,
+      `<input class="saisie" id="srvs-confirmation" placeholder="${esc(srvCible.pseudo)}" autocomplete="off" required>`, 'Supprimer pour toujours', true);
+  },
+  'srv-annuler-cadeau': b => confirmer('Annuler ce cadeau ?', 'Les joueurs qui ne l\'ont pas encore reçu ne le recevront pas. Ceux qui l\'ont déjà le gardent.', 'Annuler le cadeau', async () => {
+    try { await apiSrv(`/api/admin/cadeaux/${b.dataset.id}/annuler`, { methode: 'POST' }); toast('🎁', 'Cadeau annulé'); chargerServeur(); }
+    catch (e) { toast('⚠️', e.message); }
+  })
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'srv-q') return;
+  srvQ = e.target.value; srvPage = 0;
+  clearTimeout(srvMinuteurQ); srvMinuteurQ = setTimeout(chargerServeur, 300);
+});
+document.addEventListener('change', e => {
+  if (e.target.id === 'srv-tri') { srvTri = e.target.value; srvPage = 0; chargerServeur(); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target;
+  if (f.id !== 'form-serveur' && !f.id.startsWith('form-srv-')) return;
+  e.preventDefault();
+  const err = m => { const z = f.querySelector('.erreur-code'); if (z) z.textContent = m; else toast('⚠️', m); };
+  const v = id => (f.querySelector('#' + id) || {}).value || '';
+  const b = f.querySelector('button[type=submit]');
+  if (b) b.disabled = true;
+  try {
+    if (f.id === 'form-serveur') {
+      const d = await apiSrv('/api/admin/connexion', { methode: 'POST', corps: { identifiant: v('srv-id').trim(), mot_de_passe: v('srv-mdp') } });
+      ecrireJetonSrv(d.jeton); toast('🌐', 'Connecté au serveur', d.identifiant); rendre();
+    } else if (f.id === 'form-srv-cadeau') {
+      const corps = { cible: v('srvc-cible'), pseudo: v('srvc-pseudo').trim(), gemmes: +v('srvc-gemmes') || 0, vies: +v('srvc-vies') || 0, message: v('srvc-message') };
+      if (corps.cible === 'joueur' && !corps.pseudo) return err('Écris le pseudo du joueur.');
+      const d = await apiSrv('/api/admin/cadeaux', { methode: 'POST', corps });
+      toast('🎁', 'Cadeau envoyé', `Pour ${d.pour}`); chargerServeur();
+    } else if (f.id === 'form-srv-donner') {
+      await apiSrv('/api/admin/cadeaux', { methode: 'POST', corps: { cible: 'joueur', compte_id: srvCible.id, gemmes: +v('srvd-gemmes') || 0, vies: +v('srvd-vies') || 0, message: v('srvd-message') } });
+      fermerModale(); toast('🎁', 'Cadeau envoyé', `Pour ${srvCible.pseudo}`); chargerServeur();
+    } else if (f.id === 'form-srv-renommer') {
+      await apiSrv(`/api/admin/joueurs/${srvCible.id}/renommer`, { methode: 'POST', corps: { pseudo: v('srvr-pseudo').trim() } });
+      fermerModale(); toast('✏️', 'Joueur renommé'); chargerServeur();
+    } else if (f.id === 'form-srv-bloquer') {
+      await apiSrv(`/api/admin/joueurs/${srvCible.id}/bloquer`, { methode: 'POST', corps: { bloque: true, motif: v('srvb-motif') } });
+      fermerModale(); toast('🚫', `${srvCible.pseudo} bloqué`); chargerServeur();
+    } else if (f.id === 'form-srv-supprimer') {
+      await apiSrv(`/api/admin/joueurs/${srvCible.id}/supprimer`, { methode: 'POST', corps: { confirmation: v('srvs-confirmation') } });
+      fermerModale(); toast('🗑️', 'Compte supprimé', srvCible.pseudo); srvJoueur = null; srvSous = 'joueurs'; rendre();
+    } else if (f.id === 'form-srv-annonce') {
+      const d = await apiSrv('/api/admin/annonce', { methode: 'POST', corps: { texte: v('srva-texte'), style: v('srva-style'), active: f.querySelector('#srva-active').checked } });
+      toast('📢', d.annonce.active ? 'Annonce publiée' : 'Annonce enregistrée (pas affichée)'); chargerServeur();
+    }
+  } catch (x) {
+    if (x.code === 401 && f.id !== 'form-serveur') { fermerModale(); toast('🔒', 'Session du serveur expirée', 'Reconnecte-toi.'); rendre(); return; }
+    err(x.message);
+  } finally {
+    if (b) b.disabled = false;
+  }
 });
 
 rendre();

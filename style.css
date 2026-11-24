@@ -681,6 +681,22 @@ details.lecon-adm summary { cursor: pointer; font-weight: 600; }
 .connexion .saisie { font-family: inherit; text-align: center; }
 .erreur-code { color: var(--rouge-t); font-weight: 600; min-height: 1.2em; }
 .json-zone { min-height: 280px; font-size: 13px; white-space: pre; }
+
+/* ===== Compte en ligne (jeu) et onglet Serveur (panel) ===== */
+.compte-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.form-compte { display: grid; gap: 10px; text-align: left; }
+.form-compte .saisie { font-family: inherit; font-size: 16px; padding: 12px 14px; }
+.srv-sous { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+.srv-sous button { border: 2px solid var(--bord); background: var(--fond); border-radius: 99px; padding: 7px 14px; font-weight: 600; font-size: 14px; }
+.srv-sous button.actif { border-color: var(--primaire); background: var(--primaire-c); color: var(--primaire-t); }
+.srv-etat { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--texte2); }
+.srv-etat i { width: 10px; height: 10px; border-radius: 50%; background: var(--gris-f); display: inline-block; }
+.srv-etat i.ok { background: var(--vert); }
+.srv-etat i.ko { background: var(--rouge); }
+.srv-mdp { font-family: 'JetBrains Mono', monospace; font-size: 30px; font-weight: 600; letter-spacing: .12em; background: var(--fond2); border-radius: 14px; padding: 12px; margin: 10px 0; }
+.adm-table tr.cliquable { cursor: pointer; }
+.adm-table tr.cliquable:hover td { background: var(--fond2); }
+.json-lecture { max-height: 320px; overflow: auto; font-size: 12.5px; }
 @media (max-width: 860px) {
   .adm { display: block; }
   .adm-menu {

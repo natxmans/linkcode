@@ -38,7 +38,7 @@ const CLE = window.NATX.CLE;
 const defaut = () => window.NATX.defaut();
 const charger = () => window.NATX.charger();
 let S = charger();
-function sauver() { try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) { /* tant pis */ } }
+function sauver() { try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) { /* tant pis */ } compteApresSauver(); }
 
 /* ===== Cours ===== */
 const coursParId = id => COURS.find(c => c.id === id);
@@ -669,6 +669,7 @@ function vueProfil() {
     <div class="carte"><div class="graphe">${jours.map((x, i) => `<div class="col${i === 6 ? ' auj' : ''}"><span class="v">${x.xp}</span><div class="bar" style="height:${Math.round(100 * x.xp / max)}%"></div><span class="j">${nomJour(x.d)}</span></div>`).join('')}</div></div>
     <h2 class="section-titre">Succès (${SUCCES.filter(x => S.succes[x.id]).length}/${SUCCES.length})</h2>
     <div class="succes-grille">${SUCCES.map(x => `<div class="succes${S.succes[x.id] ? '' : ' bloque'}"><div class="e">${x.e}</div><b>${x.nom}</b><small>${x.desc}</small></div>`).join('')}</div>
+    ${carteCompte()}
     <h2 class="section-titre">Réglages</h2>
     <div class="carte">
       <div class="reglage"><span>Pseudo</span><input type="text" id="reg-nom" maxlength="20" value="${esc(S.nom)}" placeholder="Ton pseudo"></div>
@@ -1764,10 +1765,364 @@ function telechargerPage() {
   toast('⬇️', 'Ta page est téléchargée !', 'Ouvre le fichier pour la voir dans ton navigateur.');
 }
 
+/* ======================================================================
+   COMPTE EN LIGNE (facultatif) — sauvegarde sur le serveur Natx Code, cadeaux et annonce de l'admin
+   Sans compte, rien ne change : la partie reste dans le navigateur.
+   ====================================================================== */
+const API_COMPTES = (() => {
+  // pour les tests en local : localStorage.setItem('natxcode-api', 'http://127.0.0.1:8832/natxcode')
+  try { const x = localStorage.getItem('natxcode-api'); if (x && /^https?:\/\/[\w.:-]+(\/[\w-]+)*\/?$/.test(x)) return x.replace(/\/$/, ''); } catch (e) { /* rien */ }
+  return 'https://chrysalide.alwaysdata.net/natxcode';
+})();
+const CLE_COMPTE = 'natxcode-compte';
+const CLE_ANNONCE = 'natxcode-annonce-vue';
+let etatSynchro = 'ok';          // ok · attente · envoi · horsligne · conflit
+let minuteurSynchro = null;
+let synchroEnCours = false;
+let conflitEnAttente = null;     // { etat, infos } montré dès qu'aucune leçon ni fenêtre n'est ouverte
+let annonceAMontrer = null;
+const cadeauxAMontrer = [];
+
+function lireCompte() { try { const c = JSON.parse(localStorage.getItem(CLE_COMPTE) || 'null'); return c && c.jeton ? c : null; } catch (e) { return null; } }
+function ecrireCompte(c) { try { if (c) localStorage.setItem(CLE_COMPTE, JSON.stringify(c)); else localStorage.removeItem(CLE_COMPTE); } catch (e) { /* rien */ } }
+function empreinte(txt) { let h = 2166136261; for (let i = 0; i < txt.length; i++) { h ^= txt.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + txt.length; }
+const resumePartie = s => ({ xp: +s.xp || 0, lecons: Object.values((s && s.progres) || {}).reduce((n, p) => n + Object.keys(p || {}).length, 0) });
+const partieVide = s => { const r = resumePartie(s); return !r.xp && !r.lecons; };
+const heureCourte = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+async function apiCompte(chemin, { methode = 'GET', corps, jeton, keepalive = false } = {}) {
+  const h = {};
+  if (corps !== undefined) h['Content-Type'] = 'application/json';
+  if (jeton) h['X-Compte'] = jeton;
+  let r;
+  try {
+    r = await fetch(API_COMPTES + chemin, { method: methode, headers: h, body: corps !== undefined ? JSON.stringify(corps) : undefined, keepalive, cache: 'no-store' });
+  } catch (e) {
+    const err = new Error('Serveur injoignable : vérifie ta connexion Internet.'); err.code = 0; throw err;
+  }
+  let d = {};
+  try { d = await r.json(); } catch (e) { /* réponse vide */ }
+  if (!r.ok) { const err = new Error(d.erreur || `Erreur ${r.status}`); err.code = r.status; err.donnees = d; throw err; }
+  return d;
+}
+
+// appelé par sauver() : la partie a changé → envoi au serveur 4 s plus tard (une seule fois pour plusieurs changements)
+function compteApresSauver() {
+  const c = lireCompte();
+  if (!c) return;
+  let e;
+  try { e = empreinte(JSON.stringify(S)); } catch (err) { return; }
+  if (e === c.empreinte && !c.modifie) return;
+  if (!c.modifie) { c.modifie = true; ecrireCompte(c); }
+  etatSynchro = 'attente';
+  clearTimeout(minuteurSynchro);
+  minuteurSynchro = setTimeout(() => envoyerPartie(), 4000);
+}
+
+async function envoyerPartie(forcer = false, keepalive = false) {
+  const c = lireCompte();
+  if (!c || (synchroEnCours && !keepalive)) return;
+  if (!c.modifie && !forcer) { etatSynchro = 'ok'; majCarteCompte(); return; }
+  clearTimeout(minuteurSynchro);
+  synchroEnCours = true; etatSynchro = 'envoi'; majCarteCompte();
+  const texte = JSON.stringify(S);
+  try {
+    const d = await apiCompte('/api/partie', { methode: 'POST', corps: { etat: S, version: c.version, forcer }, jeton: c.jeton, keepalive });
+    const c2 = lireCompte() || c;
+    Object.assign(c2, { version: d.version, majLe: d.maj_le, synchroLe: Date.now(), empreinte: empreinte(texte) });
+    c2.modifie = empreinte(JSON.stringify(S)) !== c2.empreinte; // la partie a encore changé pendant l'envoi
+    ecrireCompte(c2);
+    etatSynchro = c2.modifie ? 'attente' : 'ok';
+    if (c2.modifie) minuteurSynchro = setTimeout(() => envoyerPartie(), 4000);
+  } catch (e) {
+    gererErreurCompte(e);
+  } finally {
+    synchroEnCours = false; majCarteCompte();
+  }
+}
+
+function gererErreurCompte(e) {
+  if (e.code === 401 || e.code === 403) {
+    ecrireCompte(null); etatSynchro = 'ok';
+    modale(`<div class="gros-emoji">🔒</div><h2>${e.code === 403 ? 'Compte bloqué' : 'Reconnecte-toi'}</h2><p>${esc(e.code === 403 ? e.message : 'Ta connexion au compte a expiré (mot de passe changé, ou déconnexion de tous les appareils). Ta partie reste sur cet appareil.')}</p>
+      <div class="modale-boutons">${e.code === 403 ? '' : '<button class="btn" data-action="compte-connexion">Se reconnecter</button>'}<button class="lien" data-action="fermer">Plus tard</button></div>`);
+    if (vue === 'profil' && !L) $('#vue').innerHTML = vueProfil();
+  } else if (e.code === 409) {
+    etatSynchro = 'conflit';
+    synchroniser();
+  } else {
+    etatSynchro = 'horsligne';
+    clearTimeout(minuteurSynchro);
+    minuteurSynchro = setTimeout(() => envoyerPartie(), 60000);
+  }
+}
+
+function appliquerPartieServeur(etat, infos) {
+  S = window.NATX.fusion(etat);
+  try { localStorage.setItem(CLE, JSON.stringify(S)); } catch (e) { /* rien */ }
+  const c = lireCompte();
+  if (c) {
+    Object.assign(c, { version: infos.version, majLe: infos.maj_le, modifie: false, empreinte: empreinte(JSON.stringify(S)), synchroLe: Date.now() });
+    ecrireCompte(c);
+  }
+  etatSynchro = 'ok';
+  verifierSerie(); verifierLigue(); majVies();
+  if (!L) { fermerModale(); rendre(); }
+}
+
+// lit la partie du compte et décide : rien à faire, envoyer celle d'ici, prendre celle du compte, ou demander
+async function synchroniser({ apresConnexion = false } = {}) {
+  const c = lireCompte();
+  if (!c) return;
+  try {
+    const d = await apiCompte('/api/partie', { jeton: c.jeton });
+    const c2 = lireCompte();
+    if (!c2) return;
+    c2.pseudo = d.compte.pseudo; c2.mdpProvisoire = d.compte.mdp_provisoire;
+    ecrireCompte(c2);
+    const ici = c2.modifie || empreinte(JSON.stringify(S)) !== c2.empreinte;
+    if (!d.etat) {
+      await envoyerPartie(true);
+    } else if (d.compte.version === c2.version) {
+      if (ici) { c2.modifie = true; ecrireCompte(c2); await envoyerPartie(); } else etatSynchro = 'ok';
+    } else {
+      const rs = resumePartie(d.etat), rl = resumePartie(S);
+      if (!ici || partieVide(S) || (rs.xp === rl.xp && rs.lecons === rl.lecons)) {
+        appliquerPartieServeur(d.etat, d.compte);
+        if (apresConnexion && !partieVide(d.etat)) toast('☁️', 'Partie récupérée', `${rs.xp} XP · ${rs.lecons} leçons`);
+      } else {
+        conflitEnAttente = { etat: d.etat, infos: d.compte };
+        montrerEnAttente();
+      }
+    }
+  } catch (e) {
+    gererErreurCompte(e);
+  }
+  await recevoirCadeaux();
+  majCarteCompte();
+}
+
+function montrerConflit() {
+  const { etat, infos } = conflitEnAttente;
+  conflitEnAttente = null;
+  etatSynchro = 'conflit';
+  const rs = resumePartie(etat), rl = resumePartie(S);
+  const quand = infos.maj_le ? ' · sauvegardée le ' + new Date(infos.maj_le * 1000).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  ACTIONS['conflit-compte'] = () => { appliquerPartieServeur(etat, infos); toast('☁️', 'Partie du compte chargée'); };
+  ACTIONS['conflit-appareil'] = () => { fermerModale(); envoyerPartie(true).then(() => toast('☁️', 'Partie de cet appareil enregistrée sur le compte')); };
+  modale(`<div class="gros-emoji">☁️</div><h2>Deux parties différentes</h2>
+    <p>Ton compte et cet appareil n'ont pas la même progression. Laquelle veux-tu garder ? L'autre sera remplacée.</p>
+    <div class="grille-choix">
+      <button class="carte-choix" data-action="conflit-compte"><span class="e">☁️</span><span><b>Celle du compte</b><small>${rs.xp} XP · ${rs.lecons} leçons${quand}</small></span></button>
+      <button class="carte-choix" data-action="conflit-appareil"><span class="e">💻</span><span><b>Celle de cet appareil</b><small>${rl.xp} XP · ${rl.lecons} leçons</small></span></button>
+    </div>`, { fermable: false });
+}
+
+async function recevoirCadeaux() {
+  const c = lireCompte();
+  if (!c) return;
+  try {
+    const d = await apiCompte('/api/cadeaux', { methode: 'POST', jeton: c.jeton });
+    if (!d.cadeaux || !d.cadeaux.length) return;
+    let gemmes = 0, vies = 0;
+    const messages = [];
+    d.cadeaux.forEach(x => { gemmes += x.gemmes; vies += x.vies; if (x.message) messages.push(x.message); });
+    S.gemmes += gemmes;
+    if (vies) gagnerVie(vies);
+    sauver();
+    cadeauxAMontrer.push({ gemmes, vies, messages });
+    montrerEnAttente();
+  } catch (e) {
+    if (e.code === 401 || e.code === 403) gererErreurCompte(e);
+  }
+}
+
+function montrerCadeau() {
+  const g = cadeauxAMontrer.shift();
+  son('coffre'); confettis(60);
+  modale(`<div class="gros-emoji" style="animation:pop .5s">🎁</div><h2>Tu as reçu un cadeau !</h2>
+    <div style="font-size:30px;font-weight:700;margin:6px 0 10px">${g.gemmes ? `<span style="color:var(--bleu)">+${g.gemmes} 💎</span>` : ''} ${g.vies ? `<span style="color:var(--rouge)">+${g.vies} ❤️</span>` : ''}</div>
+    ${g.messages.map(m => `<p class="bulle" style="text-align:left;white-space:pre-wrap">« ${esc(m)} »</p>`).join('')}
+    <p style="font-size:14px">De la part de l'équipe Natx Code</p>
+    <div class="modale-boutons"><button class="btn" data-action="fermer-rendre">Merci !</button></div>`);
+}
+
+async function verifierAnnonce() {
+  try {
+    const d = await apiCompte('/api/sante');
+    const a = d.annonce;
+    let vue_ = '';
+    try { vue_ = localStorage.getItem(CLE_ANNONCE) || ''; } catch (e) { /* rien */ }
+    if (a && String(a.id) !== vue_) { annonceAMontrer = a; montrerEnAttente(); }
+  } catch (e) { /* serveur injoignable : pas d'annonce */ }
+}
+function montrerAnnonce() {
+  const a = annonceAMontrer;
+  annonceAMontrer = null;
+  try { localStorage.setItem(CLE_ANNONCE, String(a.id)); } catch (e) { /* rien */ }
+  modale(`<div class="gros-emoji">${({ info: '📢', fete: '🎉', alerte: '⚠️' })[a.style] || '📢'}</div><h2>Annonce</h2>
+    <p style="white-space:pre-wrap;color:var(--texte)">${esc(a.texte)}</p>
+    <div class="modale-boutons"><button class="btn" data-action="fermer">OK</button></div>`);
+}
+
+// une seule fenêtre à la fois, jamais pendant une leçon ni pendant l'accueil
+function montrerEnAttente() {
+  if (L || $('.voile') || !S.coursActif) return;
+  if (conflitEnAttente) montrerConflit();
+  else if (cadeauxAMontrer.length) montrerCadeau();
+  else if (annonceAMontrer) montrerAnnonce();
+}
+
+function carteCompte() {
+  const c = lireCompte();
+  if (!c) {
+    return `<h2 class="section-titre">☁️ Compte en ligne</h2>
+    <div class="carte"><p style="margin:0 0 12px">Crée un compte pour <b>sauvegarder ta progression sur Internet</b> et la retrouver sur un autre appareil (PC, téléphone…).
+      Il suffit d'un pseudo et d'un mot de passe : <b>pas d'e-mail, pas de vrai nom</b>. Sans compte, tu peux continuer à jouer comme avant.</p>
+      <div class="compte-actions"><button class="btn" data-action="compte-inscription">Créer un compte</button><button class="btn btn-blanc" data-action="compte-connexion">Se connecter</button></div></div>`;
+  }
+  return `<h2 class="section-titre">☁️ Compte en ligne</h2>
+    <div class="carte" id="carte-compte">
+      ${c.mdpProvisoire ? '<div class="adm-alerte">🔑 Ton mot de passe est provisoire : change-le maintenant (bouton « Mot de passe »).</div>' : ''}
+      <div class="reglage"><span>Connecté en tant que</span><b>${esc(c.pseudo)}</b></div>
+      <div class="reglage" style="border:0"><span>Sauvegarde en ligne</span><span id="compte-etat">${texteSynchro(c)}</span></div>
+      <div class="compte-actions">
+        <button class="btn btn-petit" data-action="compte-synchro">🔄 Synchroniser</button>
+        <button class="btn btn-petit btn-blanc" data-action="compte-mdp">🔑 Mot de passe</button>
+        <button class="btn btn-petit btn-blanc" data-action="compte-deconnexion">Se déconnecter</button>
+        <button class="btn btn-petit btn-fantome" data-action="compte-supprimer">Supprimer le compte</button>
+      </div></div>`;
+}
+function texteSynchro(c) {
+  const [e, t] = ({ ok: ['✅', 'À jour'], attente: ['⏳', 'Envoi dans un instant…'], envoi: ['🔄', 'Envoi…'],
+    horsligne: ['📴', 'Hors ligne : envoi dès que possible'], conflit: ['⚠️', 'Partie modifiée ailleurs'] })[etatSynchro] || ['✅', 'À jour'];
+  return `${e} ${t}${c && c.synchroLe && etatSynchro === 'ok' ? ' · ' + heureCourte(c.synchroLe) : ''}`;
+}
+function majCarteCompte() {
+  const z = $('#compte-etat');
+  if (z) z.textContent = texteSynchro(lireCompte());
+}
+
+function formulaireCompte(mode) {
+  const champs = {
+    inscription: `<input class="saisie" id="fc-pseudo" maxlength="20" placeholder="Pseudo (pas ton vrai nom)" autocomplete="username" value="${esc(S.nom || '')}" required>
+      <input class="saisie" type="password" id="fc-mdp" placeholder="Mot de passe (6 caractères ou plus)" autocomplete="new-password" required>
+      <input class="saisie" type="password" id="fc-mdp2" placeholder="Répète le mot de passe" autocomplete="new-password" required>`,
+    connexion: `<input class="saisie" id="fc-pseudo" maxlength="20" placeholder="Pseudo" autocomplete="username" required>
+      <input class="saisie" type="password" id="fc-mdp" placeholder="Mot de passe" autocomplete="current-password" required>`,
+    mdp: `<input class="saisie" type="password" id="fc-ancien" placeholder="Mot de passe actuel" autocomplete="current-password" required>
+      <input class="saisie" type="password" id="fc-mdp" placeholder="Nouveau mot de passe (6 caractères ou plus)" autocomplete="new-password" required>
+      <input class="saisie" type="password" id="fc-mdp2" placeholder="Répète le nouveau mot de passe" autocomplete="new-password" required>`,
+    supprimer: `<input class="saisie" type="password" id="fc-mdp" placeholder="Ton mot de passe" autocomplete="current-password" required>`
+  }[mode];
+  const titres = {
+    inscription: ['☁️', 'Créer un compte', 'Choisis un pseudo (3 à 20 caractères, sans espace) et un mot de passe dont tu te souviendras. Ta progression actuelle sera gardée dans le compte.', 'Créer mon compte'],
+    connexion: ['🔑', 'Se connecter', 'Ta progression sera récupérée sur cet appareil.', 'Se connecter'],
+    mdp: ['🔑', 'Changer le mot de passe', 'Tes autres appareils devront se reconnecter avec le nouveau.', 'Changer'],
+    supprimer: ['🗑️', 'Supprimer le compte', 'Le compte et la partie en ligne seront effacés pour toujours. La partie de cet appareil reste.', 'Supprimer pour toujours']
+  }[mode];
+  modale(`<div class="gros-emoji">${titres[0]}</div><h2>${titres[1]}</h2><p>${titres[2]}</p>
+    <form id="form-compte" data-mode="${mode}" class="form-compte" autocomplete="on">${champs}
+      <p class="erreur-code" id="fc-erreur"></p>
+      <button class="btn btn-large${mode === 'supprimer' ? ' btn-rouge' : ''}" type="submit">${titres[3]}</button>
+    </form>
+    ${mode === 'connexion' ? '<p style="font-size:14px;margin-top:12px">Mot de passe oublié ? Demande à l\'admin un mot de passe provisoire.</p>' : ''}
+    <div class="modale-boutons"><button class="lien" data-action="fermer">Annuler</button></div>`);
+}
+
+async function envoyerFormulaireCompte(form) {
+  const mode = form.dataset.mode;
+  const err = m => { $('#fc-erreur').textContent = m; };
+  const v = id => ($('#' + id) ? $('#' + id).value : '');
+  const bouton = form.querySelector('button[type=submit]');
+  if ((mode === 'inscription' || mode === 'mdp') && v('fc-mdp') !== v('fc-mdp2')) return err('Les deux mots de passe ne sont pas pareils.');
+  bouton.disabled = true;
+  try {
+    if (mode === 'inscription') {
+      const pseudo = v('fc-pseudo').trim();
+      if (!S.nom) { S.nom = pseudo.slice(0, 20); sauver(); }
+      const d = await apiCompte('/api/inscription', { methode: 'POST', corps: { pseudo, mot_de_passe: v('fc-mdp'), etat: S } });
+      ecrireCompte({ jeton: d.jeton, pseudo: d.compte.pseudo, version: d.compte.version, majLe: d.compte.maj_le, modifie: false,
+        empreinte: empreinte(JSON.stringify(S)), synchroLe: Date.now(), mdpProvisoire: false });
+      etatSynchro = 'ok';
+      fermerModale(); son('succes'); toast('☁️', 'Compte créé !', 'Ta progression est sauvegardée en ligne.');
+      rendre();
+    } else if (mode === 'connexion') {
+      const d = await apiCompte('/api/connexion', { methode: 'POST', corps: { pseudo: v('fc-pseudo').trim(), mot_de_passe: v('fc-mdp') } });
+      ecrireCompte({ jeton: d.jeton, pseudo: d.compte.pseudo, version: -1, modifie: false, empreinte: null, mdpProvisoire: d.compte.mdp_provisoire });
+      fermerModale(); toast('🔑', 'Connecté', d.compte.pseudo);
+      await synchroniser({ apresConnexion: true });
+      if (!L) rendre();
+    } else if (mode === 'mdp') {
+      const c = lireCompte();
+      const d = await apiCompte('/api/mot-de-passe', { methode: 'POST', corps: { ancien: v('fc-ancien'), nouveau: v('fc-mdp') }, jeton: c.jeton });
+      Object.assign(c, { jeton: d.jeton, mdpProvisoire: false });
+      ecrireCompte(c);
+      fermerModale(); toast('🔑', 'Mot de passe changé'); rendre();
+    } else if (mode === 'supprimer') {
+      const c = lireCompte();
+      await apiCompte('/api/supprimer-compte', { methode: 'POST', corps: { mot_de_passe: v('fc-mdp') }, jeton: c.jeton });
+      ecrireCompte(null);
+      fermerModale(); toast('🗑️', 'Compte supprimé', 'Ta partie reste sur cet appareil.'); rendre();
+    }
+  } catch (e) {
+    if (mode !== 'connexion' && mode !== 'inscription' && (e.code === 401)) { fermerModale(); gererErreurCompte(e); return; }
+    err(e.message);
+  } finally {
+    bouton.disabled = false;
+  }
+}
+
+ACTIONS['compte-inscription'] = () => formulaireCompte('inscription');
+ACTIONS['compte-connexion'] = () => formulaireCompte('connexion');
+ACTIONS['compte-mdp'] = () => formulaireCompte('mdp');
+ACTIONS['compte-supprimer'] = () => formulaireCompte('supprimer');
+ACTIONS['compte-synchro'] = async () => {
+  const c = lireCompte();
+  if (!c) return;
+  etatSynchro = 'envoi'; majCarteCompte();
+  await synchroniser();
+  if (etatSynchro === 'ok') toast('☁️', 'Synchronisé');
+};
+ACTIONS['compte-deconnexion'] = () => modale(`<div class="gros-emoji">👋</div><h2>Se déconnecter ?</h2>
+  <p>Ta partie reste sur cet appareil, mais elle ne sera plus sauvegardée en ligne.</p>
+  <div class="modale-boutons"><button class="btn" data-action="compte-deconnexion-ok">Se déconnecter</button>
+  <button class="btn btn-blanc" data-action="compte-deconnexion-partout">Déconnecter tous mes appareils</button>
+  <button class="lien" data-action="fermer">Annuler</button></div>`);
+ACTIONS['compte-deconnexion-ok'] = async () => {
+  if (lireCompte() && lireCompte().modifie) await envoyerPartie();
+  ecrireCompte(null); fermerModale(); toast('👋', 'Déconnecté'); rendre();
+};
+ACTIONS['compte-deconnexion-partout'] = async () => {
+  const c = lireCompte();
+  try { if (c && c.modifie) await envoyerPartie(); await apiCompte('/api/deconnexion-partout', { methode: 'POST', jeton: c.jeton }); }
+  catch (e) { toast('⚠️', 'Pas pu joindre le serveur', e.message); return; }
+  ecrireCompte(null); fermerModale(); toast('👋', 'Tous tes appareils sont déconnectés'); rendre();
+};
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'form-compte') return;
+  e.preventDefault();
+  envoyerFormulaireCompte(e.target);
+});
+// la partie a été changée dans un autre onglet (ex. panel admin) : on l'envoie aussi
+window.addEventListener('storage', ev => { if (ev.key === CLE) compteApresSauver(); });
+// quand on quitte la page : dernier envoi s'il reste quelque chose
+document.addEventListener('visibilitychange', () => {
+  const c = lireCompte();
+  if (document.visibilityState === 'hidden' && c && c.modifie) envoyerPartie(false, true);
+});
+setInterval(montrerEnAttente, 2500);
+setInterval(() => { if (lireCompte() && document.visibilityState === 'visible') recevoirCadeaux(); }, 5 * 60 * 1000);
+function compteDemarrer() {
+  verifierAnnonce();
+  if (lireCompte()) synchroniser();
+}
+
 /* ===== Démarrage ===== */
 if (!COURS.length) { $('#app').innerHTML = '<p style="padding:24px">Les cours n\'ont pas pu être chargés.</p>'; return; }
 verifierSerie(); verifierLigue(); majVies(); sauver();
 rendre();
+compteDemarrer();
 
 // Le panel admin modifie la sauvegarde : on recharge la partie dans les onglets du jeu déjà ouverts.
 window.addEventListener('storage', ev => {
@@ -1797,5 +2152,5 @@ setInterval(() => {
 }, 30000);
 
 // petit accès pour les tests
-window.natxCode = { etat: () => S, cours: COURS, normCode, lignesSortie, lecon: () => L };
+window.natxCode = { etat: () => S, cours: COURS, normCode, lignesSortie, lecon: () => L, compte: () => ({ ...lireCompte(), etatSynchro, api: API_COMPTES }) };
 })();
