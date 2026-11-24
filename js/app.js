@@ -1147,14 +1147,15 @@ function finLecon() {
 function ecranMorceau(m, suite) {
   const n = morceauxDebloques().length, total = MORCEAUX.length;
   const complete = n === total;
+  const autocollant = m.type === 'autocollant';
   son(complete ? 'coffre' : 'succes');
   confettis(complete ? 140 : 35);
   $('#exo').innerHTML = `<div class="fin">
-    <div class="gros-emoji" style="animation:pop .5s">${complete ? '🏆' : '🧩'}</div>
-    <h1 style="color:var(--primaire-t)">${complete ? 'Ta page est complète !' : 'Nouveau morceau pour ta page !'}</h1>
+    <div class="gros-emoji" style="animation:pop .5s">${complete ? '🏆' : autocollant ? '📒' : '🧩'}</div>
+    <h1 style="color:var(--primaire-t)">${complete ? 'Ta page est complète !' : autocollant ? 'Nouvel autocollant pour ta page !' : 'Nouveau morceau pour ta page !'}</h1>
     <div class="morceau-gagne"><span class="e">${m.e}</span><div><b>${esc(m.nom)}</b><small>${esc(m.desc)}</small></div></div>
     <div class="objectif-mini" style="width:100%"><div class="barre violet"><div style="width:${Math.round(100 * n / total)}%"></div></div><small>${n}/${total}</small></div>
-    <p>${complete ? 'Tu as terminé les 40 leçons : ta page perso est entière ! Va la voir et télécharge-la 🎉' : `Plus que ${total - n} morceau${total - n > 1 ? 'x' : ''} pour finir ta page.`}</p>
+    <p>${complete ? `Tu as terminé les ${total} leçons : ta page perso est entière ! Va la voir et télécharge-la 🎉` : `Plus que ${total - n} morceau${total - n > 1 ? 'x' : ''} pour finir ta page.`}</p>
   </div>`;
   const bp = $('#btn-passer');
   bp.style.visibility = 'visible'; bp.textContent = 'Voir ma page';
@@ -1592,9 +1593,24 @@ function genererPage(apercu) {
     ? `<section class="bloc${o.large ? ' large' : ''}"${o.ancre ? ` id="${o.ancre}"` : ''}><h2>${titre}</h2>${corps}</section>`
     : ferme(id);
   const bloc = (id, html) => D(id) ? html : ferme(id);
+  const totalMorceaux = MORCEAUX.length;
+  // l'album : un autocollant par leçon ajoutée après les 40 premières
+  const autocollants = MORCEAUX.filter(m => m.type === 'autocollant');
+  const colles = autocollants.filter(morceauDebloque);
+  const album = (colles.length || apercu) ? `<section class="bloc large" id="album"><h2>📒 Mon album d'autocollants</h2>
+<p>${colles.length} autocollant${colles.length > 1 ? 's' : ''} sur ${autocollants.length}${colles.length ? '' : ' : chaque leçon ajoutée en colle un nouveau ici !'}</p>
+<div class="album">${autocollants.map((m, i) => morceauDebloque(m)
+    ? `<div class="autocollant" style="--r:${(i * 37) % 13 - 6}deg"><span>${m.e}</span><small>${esc(m.nom)}</small></div>`
+    : (apercu ? `<div class="autocollant vide"><span>🔒</span><small>${esc(titreLecon(m))}</small></div>` : '')).join('')}</div></section>` : '';
 
   /* --- le style --- */
   let css = `body{margin:0;padding:24px 18px 40px;line-height:1.5}
+.album{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}
+.autocollant{text-align:center;padding:10px 6px;border-radius:16px;background:#fff;color:#222;box-shadow:0 3px 8px rgba(0,0,0,.15);border:3px solid #fff;transform:rotate(var(--r,0deg));font-family:system-ui,sans-serif}
+.autocollant span{font-size:40px;display:block;line-height:1.2}
+.autocollant small{font-size:12px;line-height:1.2;display:block}
+.autocollant.vide{opacity:.5;box-shadow:none;border:2px dashed #b9b3cc;background:transparent;color:#8a84a0;transform:none}`;
+  css += `
 header{text-align:center;margin-bottom:18px}main{max-width:1000px;margin:0 auto}
 .avatar{width:130px;margin:0 auto}
 .bip .by{fill:var(--bip-yeux)}.bip .byl{fill:none;stroke:var(--bip-yeux);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.bip-led{fill:var(--bip-yeux)}
@@ -1647,7 +1663,7 @@ main>.bloc,main>.verrou{margin:0}.large{grid-column:1/-1}nav{display:flex;justif
   const icone = D('onglet') ? `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🤖</text></svg>')}">` : '';
   const police = D('police') ? '<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">' : '';
   const cache = D('cache') ? `<!-- 👋 Bravo, tu lis le code source ! Cette page a été construite morceau par morceau par ${P.replace(/--/g, '- -')} en apprenant à coder avec Natx Code. -->\n` : '';
-  const corps = `${cache}${bloc('banniere', `<div class="banniere"><span>★ Bienvenue sur la page de ${P} ★ ${n} morceaux débloqués sur 40 ★ Fabriquée en apprenant à coder ★</span></div>`)}
+  const corps = `${cache}${bloc('banniere', `<div class="banniere"><span>★ Bienvenue sur la page de ${P} ★ ${n} morceaux débloqués sur ${totalMorceaux} ★ Fabriquée en apprenant à coder ★</span></div>`)}
 <header>
 ${bloc('avatar', `<div class="avatar">${bip('heureux', '', S.tenue)}</div>`)}
 ${bloc('titre', `<h1>${P}</h1>`)}
@@ -1657,7 +1673,7 @@ ${bloc('menu', '<nav><a href="#moi">👤 Moi</a> <a href="#cours">📚 Mes cours
 ${bloc('sombre', '<button id="btn-sombre" class="btn-sombre">🌙 Mode sombre</button>')}
 </header>
 <main>
-${sec('presentation', '💬 Qui suis-je ?', `<p>Salut ! Moi, c'est <b>${P}</b>. J'apprends <b>${esc(listeLangues)}</b> sur Natx Code, et j'ai déjà terminé <b>${S.stats.lecons}</b> leçon${S.stats.lecons > 1 ? 's' : ''}. Ma page compte <b>${n}</b> morceaux sur 40 !</p>`, { ancre: 'moi', large: true })}
+${sec('presentation', '💬 Qui suis-je ?', `<p>Salut ! Moi, c'est <b>${P}</b>. J'apprends <b>${esc(listeLangues)}</b> sur Natx Code, et j'ai déjà terminé <b>${S.stats.lecons}</b> leçon${S.stats.lecons > 1 ? 's' : ''}. Ma page compte <b>${n}</b> morceaux sur ${totalMorceaux} !</p>`, { ancre: 'moi', large: true })}
 ${sec('fiche', '🪪 Fiche de perso', `<table><tr><td>Pseudo</td><td><b>${P}</b></td></tr><tr><td>Niveau</td><td><b>${niveau}</b></td></tr><tr><td>Ligue</td><td><b>${lg.e} ${lg.nom}</b></td></tr><tr><td>Langage favori</td><td><b>${prefere.emoji} ${esc(prefere.nom)}</b></td></tr><tr><td>Tenue de Bip</td><td><b>${esc(tenue)}</b></td></tr></table>`)}
 ${sec('niveau', '📈 Niveau', `<p class="gros">Niv. ${niveau}</p><div class="barre"><div style="width:${S.xp % 100}%"></div></div><p>Encore ${100 - S.xp % 100} XP avant le niveau ${niveau + 1}</p>`)}
 ${sec('stats', '📊 Statistiques', `<p>⚡ <b>${S.xp}</b> XP<br>📚 <b>${S.stats.lecons}</b> leçons terminées<br>🎯 <b>${precision} %</b> de bonnes réponses<br>💯 <b>${S.stats.parfaites}</b> leçons sans faute</p>`)}
@@ -1681,8 +1697,9 @@ ${sec('visites', '👀 Visites', '<p>Cette page a été ouverte <b id="nb-visite
 ${sec('confettis', '🎉 Fête !', '<button id="btn-confettis" style="font-size:20px">🎉 Lancer des confettis</button>')}
 ${sec('jeu', '🎮 Attrape Bip !', `<p>Clique sur Bip le plus de fois possible en 15 secondes.</p><button id="btn-jeu">▶ Jouer</button> <b id="jeu-info"></b><div class="jeu" id="jeu-zone"><button class="cible" id="jeu-cible" aria-label="Bip">${bip('heureux', '', S.tenue)}</button></div>`, { ancre: 'jeux', large: true })}
 ${sec('livre', '✍️ Livre d\'or', '<p><input id="livre-nom" placeholder="Ton pseudo" maxlength="30"> <input id="livre-msg" placeholder="Ton message" maxlength="200" style="width:min(340px,100%)"> <button id="btn-livre">Signer</button></p><div id="livre-liste"></div>', { ancre: 'livre', large: true })}
+${album}
 </main>
-<footer>Page créée par ${P} avec Natx Code · ${n}/40 morceaux</footer>`;
+<footer>Page créée par ${P} avec Natx Code · ${n}/${totalMorceaux} morceaux</footer>`;
 
   /* --- ce qui bouge --- */
   const actifs = Object.keys(SCRIPTS_PAGE).filter(D);
@@ -1715,7 +1732,7 @@ function vuePage() {
         <div><b>${esc(m.nom)}</b><small>${ok ? esc(m.desc) : `Leçon « ${esc(titreLecon(m))} »`}</small></div>
         ${ok ? '' : `<button class="btn btn-petit btn-blanc" data-action="debloquer" data-id="${m.id}">Débloquer</button>`}</div>`; }).join('')}</div>`;
   }).join('');
-  return `<div class="vue-titre"><span class="gros">🧩</span><div><h1>Ma page</h1><p>Chaque leçon terminée ajoute un morceau à ta page web perso. Au bout des ${total} leçons, elle est complète !</p></div></div>
+  return `<div class="vue-titre"><span class="gros">🧩</span><div><h1>Ma page</h1><p>Chaque leçon terminée ajoute un morceau à ta page web perso : les parties de la page d'abord, puis des autocollants pour ton album 📒. Au bout des ${total} leçons, elle est complète !</p></div></div>
     <div class="objectif-mini"><div class="barre violet"><div style="width:${Math.round(100 * n / total)}%"></div></div><small>${n}/${total} morceaux</small></div>
     <div class="page-cadre"><div class="page-barre"><span class="pts"><i></i><i></i><i></i></span><span class="url">ma-page.html</span></div>
       <iframe id="page-apercu" class="page-apercu" sandbox="allow-scripts" title="Aperçu de ta page"></iframe></div>

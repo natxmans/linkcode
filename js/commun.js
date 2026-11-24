@@ -39,11 +39,16 @@ const SUCCES = [
   { id: 'chrono', e: '⏱️', nom: 'Éclair', desc: '15 bonnes réponses en défi chrono', test: s => s.stats.chronoMax >= 15 },
   { id: 'nuit', e: '🌙', nom: 'Codeur de nuit', desc: 'Fais une leçon après 21 h', test: s => !!s.stats.nuit },
   { id: 'maitre', e: '👑', nom: 'Maître', desc: 'Termine un cours en entier', test: s => COURS.some(c => pourcentCours(c, s) === 100) },
-  { id: 'style', e: '🕶️', nom: 'Stylé', desc: 'Achète une tenue pour Bip', test: s => s.tenues.length > 1 }
+  { id: 'style', e: '🕶️', nom: 'Stylé', desc: 'Achète une tenue pour Bip', test: s => s.tenues.length > 1 },
+  { id: 'cinquante', e: '📗', nom: 'Marathonien', desc: 'Termine 50 leçons', test: s => s.stats.lecons >= 50 },
+  { id: 'cent', e: '🏆', nom: 'Centurion', desc: 'Termine 100 leçons', test: s => s.stats.lecons >= 100 },
+  { id: 'album', e: '📒', nom: 'Collectionneur', desc: 'Colle 20 autocollants dans ton album', test: s => MORCEAUX.filter(m => m.type === 'autocollant' && fait(s, m.c, m.k)).length >= 20 }
 ];
 
-/* ===== Ta page perso : 1 leçon = 1 morceau (40 en tout) =====
-   HTML & CSS = la structure et le style, JavaScript = ce qui bouge, Python = le « cerveau » (stats, outils). */
+/* ===== Ta page perso : 1 leçon = 1 morceau =====
+   Les 40 premières leçons donnent les parties de la page : HTML & CSS = la structure et le style,
+   JavaScript = ce qui bouge, Python = le « cerveau » (stats, outils).
+   Les leçons suivantes donnent chacune un AUTOCOLLANT pour l'album de la page (voir AUTOCOLLANTS plus bas). */
 const MORCEAUX = [
   { c: 'html', k: '0-0', id: 'titre', e: '🏷️', nom: 'Le grand titre', desc: 'Ton pseudo en haut de la page' },
   { c: 'html', k: '0-1', id: 'devise', e: '✒️', nom: 'Ta devise', desc: 'Une phrase en gras et en italique' },
@@ -86,6 +91,31 @@ const MORCEAUX = [
   { c: 'python', k: '4-0', id: 'de', e: '🎲', nom: 'Le dé magique', desc: 'Lance un dé en un clic' },
   { c: 'python', k: '4-1', id: 'binaire', e: '0️⃣', nom: 'Le traducteur binaire', desc: 'Un nombre → des 0 et des 1' }
 ];
+// [cours, leçon (unité-leçon), émoji, nom] : un autocollant par leçon ajoutée après les 40 premières
+const AUTOCOLLANTS = [
+  ['python', '0-3', '🧮', 'Boulier'], ['python', '1-4', '🔄', 'Flèches d\'échange'], ['python', '2-3', '🪆', 'Poupées russes'],
+  ['python', '3-3', '🛑', 'Panneau stop'], ['python', '3-4', '🌀', 'Tourbillon'], ['python', '4-2', '🎛️', 'Table de réglages'],
+  ['python', '5-0', '🔠', 'Lettres majuscules'], ['python', '5-1', '✂️', 'Ciseaux à texte'], ['python', '5-2', '🔍', 'Loupe de détective'],
+  ['python', '6-0', '📏', 'Règle à trier'], ['python', '6-1', '🎒', 'Sac à dos'], ['python', '6-2', '🧭', 'Boussole'],
+  ['python', '7-0', '📖', 'Dictionnaire magique'], ['python', '7-1', '🗝️', 'Clé dorée'], ['python', '7-2', '🗂️', 'Classeur rangé'],
+  ['python', '8-0', '🧰', 'Boîte à outils'], ['python', '8-1', '🎲', 'Dé porte-bonheur'], ['python', '8-2', '🤔', 'Nombre mystère'],
+  ['python', '9-0', '➗', 'Signe diviser'], ['python', '9-1', '🏅', 'Médaille de champion'],
+  ['javascript', '0-3', '🏷️', 'Étiquette de type'], ['javascript', '1-3', '🔢', 'Chiffres magiques'], ['javascript', '2-2', '🔀', 'Aiguillage'],
+  ['javascript', '2-3', '❔', 'Point d\'interrogation'], ['javascript', '3-3', '📦', 'Caisse d\'objets'], ['javascript', '3-4', '🔁', 'Flèches qui tournent'],
+  ['javascript', '4-2', '🤝', 'Poignée de main'], ['javascript', '5-0', '🔡', 'Alphabet'], ['javascript', '5-1', '🧩', 'Pièce de puzzle'],
+  ['javascript', '5-2', '🧽', 'Éponge'], ['javascript', '6-0', '🪪', 'Carte d\'identité'], ['javascript', '6-1', '🛠️', 'Clé à molette'],
+  ['javascript', '6-2', '🗃️', 'Fichier à cartes'], ['javascript', '7-0', '🪄', 'Baguette magique'], ['javascript', '7-1', '🧺', 'Panier de tri'],
+  ['javascript', '7-2', '🎯', 'Cible'], ['javascript', '7-3', '🍯', 'Pot de miel'], ['javascript', '8-0', '🌈', 'Arc-en-ciel du hasard'],
+  ['javascript', '8-1', '🦸', 'Super-héros'], ['javascript', '8-2', '🕹️', 'Manette'],
+  ['html', '0-3', '➖', 'Trait de séparation'], ['html', '1-3', '📊', 'Tableau'], ['html', '2-3', '🎨', 'Palette de peintre'],
+  ['html', '2-4', '🌗', 'Ombre et lumière'], ['html', '3-3', '🧲', 'Aimant'], ['html', '4-0', '☑️', 'Case cochée'],
+  ['html', '4-1', '📜', 'Parchemin'], ['html', '4-2', '📬', 'Boîte aux lettres'], ['html', '5-0', '🖱️', 'Souris'],
+  ['html', '5-1', '💫', 'Étoile filante'], ['html', '5-2', '🌪️', 'Tornade'], ['html', '5-3', '🎞️', 'Pellicule'],
+  ['html', '6-0', '🔲', 'Grille'], ['html', '6-1', '📌', 'Punaise'], ['html', '6-2', '📱', 'Téléphone'],
+  ['html', '6-3', '🔭', 'Longue-vue'], ['html', '7-0', '🏛️', 'Temple bien rangé'], ['html', '7-1', '⚓', 'Ancre'],
+  ['html', '7-2', '🎬', 'Clap de cinéma'], ['html', '7-3', '📇', 'Carte de visite']
+];
+AUTOCOLLANTS.forEach(([c, k, e, nom]) => MORCEAUX.push({ c, k, id: `ac-${c}-${k}`, e, nom, desc: 'Un autocollant pour l\'album de ta page', type: 'autocollant' }));
 
 /* ===== Sauvegarde (localStorage) ===== */
 function defaut() {
