@@ -84,11 +84,13 @@ function ecranCode(creation) {
   return `<div class="connexion"><form class="carte" id="form-code" autocomplete="off">
     <div class="gros-emoji">🛠️</div>
     <h2>${creation ? 'Crée ton code admin' : 'Panel admin'}</h2>
-    <p>${creation ? 'Choisis un code (au moins 4 caractères). Il te sera demandé à chaque ouverture du panel dans ce navigateur.' : 'Entre ton code admin.'}</p>
-    <input class="saisie" type="password" id="code1" placeholder="${creation ? 'Nouveau code' : 'Code admin'}" autocomplete="${creation ? 'new-password' : 'current-password'}" required>
+    <p>${creation ? 'Choisis un code (au moins 4 caractères). Il te sera demandé à chaque ouverture du panel dans ce navigateur.' : 'Entre le code du panel.'}</p>
+    <input class="saisie" type="password" id="code1" placeholder="${creation ? 'Nouveau code' : 'Code du panel'}" autocomplete="${creation ? 'new-password' : 'current-password'}" required>
     ${creation ? '<input class="saisie" type="password" id="code2" placeholder="Répète le code" autocomplete="new-password" required>' : ''}
     <p class="erreur-code" id="erreur-code"></p>
     <button class="btn btn-large" type="submit">${creation ? 'Créer le code' : 'Entrer'}</button>
+    ${creation ? '' : `<p style="font-size:14px;color:var(--texte2)">C'est le code choisi la 1re fois que tu as ouvert ce panel dans ce navigateur (ce n'est pas le mot de passe du serveur).</p>
+    <button type="button" class="lien" data-act="code-oublie">🔑 Code oublié ?</button>`}
     <p style="margin-top:14px;font-size:14px"><a href="index.html">← Retour au jeu</a></p>
   </form></div>`;
 }
@@ -416,7 +418,7 @@ function vueSecurite() {
     <div class="carte" style="margin-top:16px"><h3>À savoir</h3>
       <p>• Le jeu n'a pas de serveur : chaque navigateur garde sa propre partie, et ce panel ne peut modifier que celle de l'appareil où tu l'ouvres. Il ne voit pas les parties des autres joueurs.</p>
       <p>• Le code bloque les curieux, mais ce n'est pas une sécurité de banque : quelqu'un qui s'y connaît peut toujours modifier sa propre partie avec les outils du navigateur (F12). Ça ne touche que son appareil.</p>
-      <p>• Code oublié ? Il faut effacer les données du site dans les réglages du navigateur (ça efface aussi la partie : exporte-la avant si tu peux).</p></div>`;
+      <p>• Code oublié ? Sur l'écran du code, clique « 🔑 Code oublié ? » et connecte-toi avec ton compte admin du serveur : tu choisis alors un nouveau code, sans rien effacer. (N'efface pas les données du site natxmans.github.io : ça effacerait aussi celles de tes autres jeux.)</p></div>`;
 }
 
 /* ===== Actions ===== */
@@ -777,7 +779,19 @@ function formSrv(id, titreHtml, champs, bouton, danger = false) {
     <div class="modale-boutons"><button class="lien" data-act="fermer">Annuler</button></div>`);
 }
 let srvCible = null; // { id, pseudo } du joueur visé par la fenêtre ouverte
+function ecranRecuperation() {
+  return `<div class="connexion"><form class="carte" id="form-srv-recuperation" autocomplete="on">
+    <div class="gros-emoji">🔑</div><h2>Code du panel oublié</h2>
+    <p>Connecte-toi avec ton <b>compte admin du serveur</b> (celui créé avec la commande <code>creer-admin</code>). Ensuite tu choisiras un nouveau code pour le panel. Rien n'est effacé.</p>
+    <input class="saisie" id="rec-id" placeholder="Identifiant (ex. nathan)" autocomplete="username" required>
+    <input class="saisie" type="password" id="rec-mdp" placeholder="Mot de passe du serveur" autocomplete="current-password" required>
+    <p class="erreur-code"></p>
+    <button class="btn btn-large" type="submit">Vérifier</button>
+    <p style="margin-top:14px;font-size:14px"><a href="admin.html">← Retour</a></p>
+  </form></div>`;
+}
 Object.assign(ACTIONS, {
+  'code-oublie': () => { $('#admin').innerHTML = ecranRecuperation(); $('#rec-id').focus(); },
   'srv-sous': b => { srvSous = b.dataset.id; srvJoueur = null; rendre(); },
   'srv-ouvrir': b => { srvJoueur = +b.dataset.id; rendre(); window.scrollTo(0, 0); },
   'srv-retour': () => { srvJoueur = null; srvSous = 'joueurs'; rendre(); },
@@ -866,9 +880,16 @@ document.addEventListener('submit', async e => {
     } else if (f.id === 'form-srv-annonce') {
       const d = await apiSrv('/api/admin/annonce', { methode: 'POST', corps: { texte: v('srva-texte'), style: v('srva-style'), active: f.querySelector('#srva-active').checked } });
       toast('📢', d.annonce.active ? 'Annonce publiée' : 'Annonce enregistrée (pas affichée)'); chargerServeur();
+    } else if (f.id === 'form-srv-recuperation') {
+      // code du panel oublié : le compte admin du serveur prouve que c'est bien toi → on efface l'ancien code, tu en choisis un nouveau
+      const d = await apiSrv('/api/admin/connexion', { methode: 'POST', corps: { identifiant: v('rec-id').trim(), mot_de_passe: v('rec-mdp') } });
+      ecrireJetonSrv(d.jeton);
+      try { localStorage.removeItem(CLE_CODE); sessionStorage.removeItem(CLE_SESSION); } catch (e2) { /* rien */ }
+      toast('🔑', 'Compte vérifié', 'Choisis maintenant un nouveau code pour le panel.');
+      rendre();
     }
   } catch (x) {
-    if (x.code === 401 && f.id !== 'form-serveur') { fermerModale(); toast('🔒', 'Session du serveur expirée', 'Reconnecte-toi.'); rendre(); return; }
+    if (x.code === 401 && f.id !== 'form-serveur' && f.id !== 'form-srv-recuperation') { fermerModale(); toast('🔒', 'Session du serveur expirée', 'Reconnecte-toi.'); rendre(); return; }
     err(x.message);
   } finally {
     if (b) b.disabled = false;
