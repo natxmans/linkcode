@@ -8,16 +8,22 @@ Apprends à coder quelques minutes par jour avec **Bip**, le petit robot violet 
 
 | Cours | Leçons | Ce que tu apprends |
 |---|---|---|
-| 🐍 Python | 35 | print, calculs, variables, input, conditions, boucles, listes, fonctions, textes, dictionnaires, modules (random, math), mini-projets |
-| ⚡ JavaScript | 33 | console.log, let/const, gabarits, if/else, switch, boucles, tableaux, fonctions, textes, objets, map/filter/reduce, hasard, mini-projets — ton code est exécuté pour de vrai |
-| 🎨 HTML & CSS | 32 | balises, liens, images, listes, tableaux, couleurs, classes, flexbox, formulaires, animations, grilles, responsive, HTML sémantique — aperçu en direct |
+| 🐍 Python | 100 | print, variables, conditions, boucles, fonctions, textes, listes, dictionnaires, tuples et ensembles, erreurs (try/except), algorithmes (tri, recherche), modules, fichiers, classes, turtle, projets de jeux et grands défis |
+| ⚡ JavaScript | 100 | console.log, let/const, conditions, boucles, tableaux, fonctions, objets, map/filter/reduce, le DOM, les événements, les erreurs, le temps (setTimeout), les classes, algorithmes, fetch et promesses, localStorage, projets et grands défis — ton code est exécuté pour de vrai |
+| 🎨 HTML & CSS | 100 | balises, liens, images, listes, tableaux, formulaires, couleurs et dégradés, modèle de boîte, sélecteurs, flexbox, grid, responsive, animations, variables CSS et mode sombre, accessibilité, SVG, 8 projets (menu, galerie, carte produit…) et grands défis — aperçu en direct |
 
-**100 leçons, 614 exercices** : quiz, remettre le code dans l'ordre, compléter les trous, associer des paires, écrire du code, deviner ce qu'affiche un programme, coder pour de vrai.
+**300 leçons (100 par cours), 1 620 exercices** : quiz, remettre le code dans l'ordre, compléter les trous, associer des paires, écrire du code, deviner ce qu'affiche un programme, coder pour de vrai.
 
 ## 🧩 Ta page perso
 
-Chaque leçon terminée te rapporte **un morceau de ta propre page web** : les 40 premières construisent la page (titre, avatar, couleurs, mode sombre, mini-jeu, livre d'or, dé magique…), les 60 suivantes ajoutent chacune un **autocollant** dans ton album.
-Au bout des 100 leçons, ta page est complète : tu peux la personnaliser et la **télécharger**.
+Chaque leçon terminée te rapporte **un morceau de ta propre page web**. Chaque cours a ses 100 morceaux :
+les 40 premières leçons construisent la page (titre, avatar, couleurs, mode sombre, mini-jeu, livre d'or, dé magique…),
+les 60 suivantes ajoutent chacune un **autocollant** du cours dans ton album.
+
+- **Un seul cours choisi** → ta page est faite pour ce cours (ses couleurs, son code, ses autocollants).
+- **Deux ou trois cours choisis** → ta page **mélange** les cours : les morceaux de chacun s'assemblent sur une seule page.
+
+Dans « Ma page », tu choisis les cours de ta page, tu la personnalises et tu peux la **télécharger**.
 
 ## Le jeu
 

@@ -13,8 +13,22 @@ const ROBOTS = ['Octet', 'Pixel', 'Kernel', 'Ping', 'Sudo', 'Cache', 'Debug', 'L
   'Script', 'Wifi', 'Turbo', 'Glitch', 'Byte', 'Nano', 'Vortex', 'Zip', 'Boucle', 'Tableau', 'Clavier', 'Souris'];
 
 const morceauDebloque = m => fait(m.c, m.k);
-const morceauxDebloques = () => MORCEAUX.filter(morceauDebloque);
+// « Ma page » : 1 cours choisi = une page faite pour ce cours ; 2 ou 3 cours = UNE seule page qui mélange leurs morceaux.
+// Chaque cours apporte 100 morceaux (40 parties + 60 autocollants), un par leçon.
+const morceauxDuCours = cid => MORCEAUX.filter(m => m.c === cid);
 const morceauDeLecon = (cid, cle) => MORCEAUX.find(m => m.c === cid && m.k === cle);
+const COULEURS_PAGE = { python: '#3b82f6', javascript: '#ca8a04', html: '#ea580c' };
+// les cours suivis : ceux qui ont au moins une leçon faite, plus le cours affiché
+const coursSuivis = () => COURS.filter(c => c.id === S.coursActif || Object.keys(S.progres[c.id] || {}).length);
+// les cours qui composent la page : ceux choisis par le joueur (S.page.cours), sinon les cours suivis
+function coursDeLaPage() {
+  const choisis = (Array.isArray(S.page.cours) ? S.page.cours : []).filter(id => coursParId(id));
+  const ids = choisis.length ? choisis : coursSuivis().map(c => c.id);
+  const ordre = COURS.map(c => c.id).filter(id => ids.includes(id));
+  return ordre.length ? ordre : [COURS[0].id];
+}
+const morceauxDeLaPage = (ids = coursDeLaPage()) => MORCEAUX.filter(m => ids.includes(m.c));
+const morceauxDebloques = (ids = coursDeLaPage()) => morceauxDeLaPage(ids).filter(morceauDebloque);
 function titreLecon(m) { const [u, l] = m.k.split('-').map(Number); const c = coursParId(m.c); return c && c.unites[u] && c.unites[u].lecons[l] ? c.unites[u].lecons[l].titre : '?'; }
 
 /* ===== Petits outils ===== */
@@ -470,7 +484,8 @@ function panneauCote() {
   const rang = liste.findIndex(x => x.moi) + 1;
   const lg = LIGUES[S.ligue.niveau];
   const debloques = SUCCES.filter(x => S.succes[x.id]).length;
-  const nm = morceauxDebloques().length;
+  const idsPage = coursDeLaPage(), coursPage = idsPage.map(coursParId);
+  const nm = morceauxDebloques(idsPage).length, tm = morceauxDeLaPage(idsPage).length || 1;
   return `
     <div class="carte"><h3>📚 Mes cours</h3>
       ${COURS.map(c => {
@@ -480,8 +495,8 @@ function panneauCote() {
           ${k === null ? '<span title="Terminé">🏆</span>' : `<button class="btn btn-petit${c.id === S.coursActif ? '' : ' btn-blanc'}" data-action="continuer-cours" data-id="${c.id}" title="Reprendre ${esc(c.nom)}">▶</button>`}</div>`;
       }).join('')}
     </div>
-    <div class="carte"><h3>🧩 Ma page</h3><p>${nm}/${MORCEAUX.length} morceaux débloqués. Chaque leçon en ajoute un !</p>
-      <div class="barre violet" style="margin-bottom:12px"><div style="width:${Math.round(100 * nm / MORCEAUX.length)}%"></div></div>
+    <div class="carte"><h3>🧩 Ma page ${coursPage.map(c => c.emoji).join('')}</h3><p>${nm}/${tm} morceaux débloqués. Chaque leçon de ${esc(coursPage.map(c => c.nom).join(' ou '))} en ajoute un !</p>
+      <div class="barre violet" style="margin-bottom:12px"><div style="width:${Math.round(100 * nm / tm)}%"></div></div>
       <button class="btn btn-blanc btn-petit btn-large" data-action="vue" data-vue="page">Voir ma page</button></div>
     <div class="carte"><h3>${lg.e} Ligue ${lg.nom}</h3><p>Tu es <b>${rang}${rang === 1 ? 'er' : 'e'}</b> avec ${S.ligue.xp} XP cette semaine.</p>
       <button class="btn btn-blanc btn-petit btn-large" data-action="vue" data-vue="ligue">Voir le classement</button></div>
@@ -753,6 +768,7 @@ const ACTIONS = {
   'acc-fin': () => {
     S.nom = ($('#acc-nom').value || '').trim().slice(0, 20);
     S.coursActif = accueil.cours[0]; S.objectif = accueil.objectif; S.debut = jour();
+    S.page.cours = accueil.cours.slice(); // la page perso mélange les cours choisis au départ
     sauver(); doitDefiler = true; rendre();
   },
   'choisir-cours': () => choisirCours(),
@@ -761,8 +777,16 @@ const ACTIONS = {
     S.coursActif = c.id; sauver(); vue = 'apprendre'; noeudOuvert = null; doitDefiler = true; rendre();
     if (k !== null) lancerLecon(k);
   },
+  // choisir les cours qui composent la page (au moins un) : 1 cours = page de ce cours, 2 ou 3 = page mélangée
+  'page-cours': b => {
+    const id = b.dataset.id, ids = coursDeLaPage();
+    const nouveaux = ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
+    if (!nouveaux.length) { toast('🧩', 'Garde au moins un cours dans ta page'); return; }
+    S.page.cours = COURS.map(c => c.id).filter(x => nouveaux.includes(x));
+    sauver(); son('clic'); rendre();
+  },
   'debloquer': b => {
-    const m = MORCEAUX.find(x => x.id === b.dataset.id);
+    const m = morceauDeLecon(b.dataset.c, b.dataset.k);
     S.coursActif = m.c; sauver(); vue = 'apprendre'; doitDefiler = true;
     const k = leconsPlates(coursParId(m.c)).findIndex(p => p.cle === m.k);
     noeudOuvert = k; rendre();
@@ -773,7 +797,8 @@ const ACTIONS = {
   'page-perso-ok': () => {
     S.page.devise = $('#pp-devise').value.trim().slice(0, 80);
     S.page.passions = $$('.pp-passion').map(i => i.value.trim().slice(0, 40)).filter(Boolean);
-    const p = $('.pastille.on'); if (p) S.page.couleur = p.dataset.c;
+    const p = $('.pastille.on');
+    if (p) { S.page.couleurs = { ...(S.page.couleurs || {}), [coursDeLaPage().join('+')]: p.dataset.c }; }
     sauver(); fermerModale(); rendre(); toast('🧩', 'Ta page est à jour !');
   },
   'page-telecharger': () => telechargerPage(),
@@ -1146,7 +1171,10 @@ function finLecon() {
   L.apresFin = () => nouveauMorceau ? ecranMorceau(nouveauMorceau, suite) : suite();
 }
 function ecranMorceau(m, suite) {
-  const n = morceauxDebloques().length, total = MORCEAUX.length;
+  // le morceau va dans la page (mélangée ou non) si son cours en fait partie, sinon dans la page de son cours
+  const ids = coursDeLaPage().includes(m.c) ? coursDeLaPage() : [m.c];
+  const nomPage = ids.map(id => coursParId(id).nom).join(' + ');
+  const n = morceauxDebloques(ids).length, total = morceauxDeLaPage(ids).length;
   const complete = n === total;
   const autocollant = m.type === 'autocollant';
   son(complete ? 'coffre' : 'succes');
@@ -1154,9 +1182,9 @@ function ecranMorceau(m, suite) {
   $('#exo').innerHTML = `<div class="fin">
     <div class="gros-emoji" style="animation:pop .5s">${complete ? '🏆' : autocollant ? '📒' : '🧩'}</div>
     <h1 style="color:var(--primaire-t)">${complete ? 'Ta page est complète !' : autocollant ? 'Nouvel autocollant pour ta page !' : 'Nouveau morceau pour ta page !'}</h1>
-    <div class="morceau-gagne"><span class="e">${m.e}</span><div><b>${esc(m.nom)}</b><small>${esc(m.desc)}</small></div></div>
+    <div class="morceau-gagne"><span class="e">${m.e}</span><div><b>${esc(m.nom)}</b><small>${esc(m.desc)} · ${coursParId(m.c).emoji} ${esc(coursParId(m.c).nom)}</small></div></div>
     <div class="objectif-mini" style="width:100%"><div class="barre violet"><div style="width:${Math.round(100 * n / total)}%"></div></div><small>${n}/${total}</small></div>
-    <p>${complete ? `Tu as terminé les ${total} leçons : ta page perso est entière ! Va la voir et télécharge-la 🎉` : `Plus que ${total - n} morceau${total - n > 1 ? 'x' : ''} pour finir ta page.`}</p>
+    <p>${complete ? `Tu as terminé toutes les leçons de ta page ${esc(nomPage)} : elle est entière ! Va la voir et télécharge-la 🎉` : `Plus que ${total - n} morceau${total - n > 1 ? 'x' : ''} pour finir ta page ${esc(nomPage)}.`}</p>
   </div>`;
   const bp = $('#btn-passer');
   bp.style.visibility = 'visible'; bp.textContent = 'Voir ma page';
@@ -1567,15 +1595,24 @@ const SCRIPTS_PAGE = {
 };
 const MEMO_PAGE = "(function(){try{localStorage.setItem('_t','1');localStorage.removeItem('_t');return localStorage;}catch(e){var m={};return{getItem:function(k){return k in m?m[k]:null},setItem:function(k,v){m[k]=String(v)}};}})()";
 
-function genererPage(apercu) {
-  const D = id => { const m = MORCEAUX.find(x => x.id === id); return !!m && morceauDebloque(m); };
+function genererPage(apercu, ids = coursDeLaPage()) {
+  // 1 cours = la page de ce cours ; plusieurs cours = UNE page qui mélange leurs morceaux
+  // (une partie est là dès qu'un des cours l'a débloquée ; les autocollants de tous les cours vont dans l'album)
+  const CS = ids.map(coursParId).filter(Boolean);
+  const C0 = CS.length === 1 ? CS[0] : { id: ids.join('+'), nom: CS.map(c => c.nom).join(' + '), emoji: CS.map(c => c.emoji).join('') };
+  const MC = morceauxDeLaPage(ids);
+  const D = id => MC.some(x => x.id === id && morceauDebloque(x));
   const pseudo = S.nom || 'Codeur mystère';
   const P = esc(pseudo);
-  const coul = /^#[0-9a-f]{6}$/i.test(S.page.couleur || '') ? S.page.couleur : '#7c4dff';
+  const choisie = (S.page.couleurs || {})[ids.join('+')];
+  const coul = /^#[0-9a-f]{6}$/i.test(choisie || '') ? choisie : (CS.length === 1 ? COULEURS_PAGE[CS[0].id] : '#7c4dff') || '#7c4dff';
+  const leconsCours = CS.flatMap(c => leconsPlates(c).map(p => ({ c, p })));
+  const faitesCours = leconsCours.filter(x => fait(x.c.id, x.p.cle)).length;
+  const pourcentPage = leconsCours.length ? Math.round(100 * faitesCours / leconsCours.length) : 0;
   const devise = S.page.devise || 'Un jour, je coderai mon propre jeu vidéo.';
   const passions = (S.page.passions || []).filter(Boolean);
   const listePassions = passions.length ? passions : ['Le code', 'Les jeux vidéo', 'Les robots'];
-  const n = morceauxDebloques().length;
+  const n = morceauxDebloques(ids).length;
   const commences = COURS.filter(c => Object.keys(S.progres[c.id] || {}).length);
   const prefere = [...COURS].sort((a, b) => pourcentCours(b) - pourcentCours(a))[0];
   const niveau = Math.floor(S.xp / 100) + 1;
@@ -1587,18 +1624,20 @@ function genererPage(apercu) {
   const listeLangues = langues.length > 1 ? langues.slice(0, -1).join(', ') + ' et ' + langues[langues.length - 1] : langues[0];
   const ferme = id => {
     if (!apercu) return '';
-    const m = MORCEAUX.find(x => x.id === id);
-    return `<div class="verrou">🔒 ${m.e} <b>${esc(m.nom)}</b><br><small>Leçon « ${esc(titreLecon(m))} » · ${esc(coursParId(m.c).nom)}</small></div>`;
+    const candidats = MC.filter(x => x.id === id);
+    if (!candidats.length) return '';
+    const m = candidats[0];
+    return `<div class="verrou">🔒 ${m.e} <b>${esc(m.nom)}</b><br><small>${candidats.map(x => `${coursParId(x.c).emoji} « ${esc(titreLecon(x))} »`).join(' ou ')}</small></div>`;
   };
   const sec = (id, titre, corps, o = {}) => D(id)
     ? `<section class="bloc${o.large ? ' large' : ''}"${o.ancre ? ` id="${o.ancre}"` : ''}><h2>${titre}</h2>${corps}</section>`
     : ferme(id);
   const bloc = (id, html) => D(id) ? html : ferme(id);
-  const totalMorceaux = MORCEAUX.length;
+  const totalMorceaux = MC.length;
   // l'album : un autocollant par leçon ajoutée après les 40 premières
-  const autocollants = MORCEAUX.filter(m => m.type === 'autocollant');
+  const autocollants = MC.filter(m => m.type === 'autocollant');
   const colles = autocollants.filter(morceauDebloque);
-  const album = (colles.length || apercu) ? `<section class="bloc large" id="album"><h2>📒 Mon album d'autocollants</h2>
+  const album = (colles.length || apercu) ? `<section class="bloc large" id="album"><h2>📒 Mon album d'autocollants ${C0.emoji}</h2>
 <p>${colles.length} autocollant${colles.length > 1 ? 's' : ''} sur ${autocollants.length}${colles.length ? '' : ' : chaque leçon ajoutée en colle un nouveau ici !'}</p>
 <div class="album">${autocollants.map((m, i) => morceauDebloque(m)
     ? `<div class="autocollant" style="--r:${(i * 37) % 13 - 6}deg"><span>${m.e}</span><small>${esc(m.nom)}</small></div>`
@@ -1606,6 +1645,7 @@ function genererPage(apercu) {
 
   /* --- le style --- */
   let css = `body{margin:0;padding:24px 18px 40px;line-height:1.5}
+.sous-titre{margin:0 0 8px;font-weight:bold;opacity:.8}
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:12px}
 .autocollant{text-align:center;padding:10px 6px;border-radius:16px;background:#fff;color:#222;box-shadow:0 3px 8px rgba(0,0,0,.15);border:3px solid #fff;transform:rotate(var(--r,0deg));font-family:system-ui,sans-serif}
 .autocollant span{font-size:40px;display:block;line-height:1.2}
@@ -1660,31 +1700,39 @@ main{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:
 main>.bloc,main>.verrou{margin:0}.large{grid-column:1/-1}nav{display:flex;justify-content:center;gap:12px;flex-wrap:wrap}`;
 
   /* --- le contenu --- */
-  const titrePage = D('onglet') ? `${P} · ma page` : 'Sans titre';
-  const icone = D('onglet') ? `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">🤖</text></svg>')}">` : '';
+  const titrePage = D('onglet') ? `${P} · ma page ${esc(C0.nom)}` : 'Sans titre';
+  const icone = D('onglet') ? `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">${CS[0].emoji}</text></svg>`)}">` : '';
+  // le bloc de code est écrit dans le(s) langage(s) de la page
+  const codes = {
+    python: `&gt;&gt;&gt; print("Salut, moi c'est ${P} !")\nSalut, moi c'est ${P} !`,
+    javascript: `&gt; console.log("Salut, moi c'est ${P} !");\nSalut, moi c'est ${P} !`,
+    html: `&lt;h1&gt;Salut, moi c'est ${P} !&lt;/h1&gt;\n&lt;p&gt;Ma page est faite en HTML &amp; CSS.&lt;/p&gt;`
+  };
+  const codePage = CS.map(c => codes[c.id] || '').filter(Boolean).join('\n\n') + ' <span class="curseur">▌</span>';
+  const titreCode = CS.length > 1 ? '🖥️ Mon code' : ({ python: '🖥️ Terminal Python', javascript: '🖥️ Console JavaScript', html: '🖥️ Mon code HTML' }[CS[0].id] || '🖥️ Code');
   const police = D('police') ? '<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">' : '';
   const cache = D('cache') ? `<!-- 👋 Bravo, tu lis le code source ! Cette page a été construite morceau par morceau par ${P.replace(/--/g, '- -')} en apprenant à coder avec Natx Code. -->\n` : '';
-  const corps = `${cache}${bloc('banniere', `<div class="banniere"><span>★ Bienvenue sur la page de ${P} ★ ${n} morceaux débloqués sur ${totalMorceaux} ★ Fabriquée en apprenant à coder ★</span></div>`)}
+  const corps = `${cache}${bloc('banniere', `<div class="banniere"><span>★ Bienvenue sur la page ${esc(C0.nom)} de ${P} ★ ${n} morceaux débloqués sur ${totalMorceaux} ★ Fabriquée en apprenant à coder ★</span></div>`)}
 <header>
 ${bloc('avatar', `<div class="avatar">${bip('heureux', '', S.tenue)}</div>`)}
-${bloc('titre', `<h1>${P}</h1>`)}
+${bloc('titre', `<h1>${P}</h1><p class="sous-titre">${C0.emoji} Ma page ${esc(C0.nom)}</p>`)}
 ${bloc('devise', `<p class="devise"><strong>Ma devise :</strong> <em>${esc(devise)}</em></p>`)}
 ${bloc('salut', '<p id="salut"></p>')}
 ${bloc('menu', '<nav><a href="#moi">👤 Moi</a> <a href="#cours">📚 Mes cours</a> <a href="#jeux">🎮 Jeux</a> <a href="#livre">✍️ Livre d\'or</a></nav>')}
 ${bloc('sombre', '<button id="btn-sombre" class="btn-sombre">🌙 Mode sombre</button>')}
 </header>
 <main>
-${sec('presentation', '💬 Qui suis-je ?', `<p>Salut ! Moi, c'est <b>${P}</b>. J'apprends <b>${esc(listeLangues)}</b> sur Natx Code, et j'ai déjà terminé <b>${S.stats.lecons}</b> leçon${S.stats.lecons > 1 ? 's' : ''}. Ma page compte <b>${n}</b> morceaux sur ${totalMorceaux} !</p>`, { ancre: 'moi', large: true })}
-${sec('fiche', '🪪 Fiche de perso', `<table><tr><td>Pseudo</td><td><b>${P}</b></td></tr><tr><td>Niveau</td><td><b>${niveau}</b></td></tr><tr><td>Ligue</td><td><b>${lg.e} ${lg.nom}</b></td></tr><tr><td>Langage favori</td><td><b>${prefere.emoji} ${esc(prefere.nom)}</b></td></tr><tr><td>Tenue de Bip</td><td><b>${esc(tenue)}</b></td></tr></table>`)}
+${sec('presentation', '💬 Qui suis-je ?', `<p>Salut ! Moi, c'est <b>${P}</b>. J'apprends <b>${esc(CS.map(c => c.nom).join(' et '))}</b> sur Natx Code : j'ai déjà terminé <b>${faitesCours}</b> leçon${faitesCours > 1 ? 's' : ''} sur ${leconsCours.length} (${pourcentPage} %). Ma page compte <b>${n}</b> morceaux sur ${totalMorceaux} !</p>`, { ancre: 'moi', large: true })}
+${sec('fiche', '🪪 Fiche de perso', `<table><tr><td>Pseudo</td><td><b>${P}</b></td></tr><tr><td>Niveau</td><td><b>${niveau}</b></td></tr><tr><td>Ligue</td><td><b>${lg.e} ${lg.nom}</b></td></tr><tr><td>Cours</td><td><b>${CS.map(c => `${c.emoji} ${esc(c.nom)} · ${pourcentCours(c)} %`).join('<br>')}</b></td></tr><tr><td>Tenue de Bip</td><td><b>${esc(tenue)}</b></td></tr></table>`)}
 ${sec('niveau', '📈 Niveau', `<p class="gros">Niv. ${niveau}</p><div class="barre"><div style="width:${S.xp % 100}%"></div></div><p>Encore ${100 - S.xp % 100} XP avant le niveau ${niveau + 1}</p>`)}
-${sec('stats', '📊 Statistiques', `<p>⚡ <b>${S.xp}</b> XP<br>📚 <b>${S.stats.lecons}</b> leçons terminées<br>🎯 <b>${precision} %</b> de bonnes réponses<br>💯 <b>${S.stats.parfaites}</b> leçons sans faute</p>`)}
+${sec('stats', '📊 Statistiques', `<p>⚡ <b>${S.xp}</b> XP<br>📚 <b>${faitesCours}</b> leçons de ${esc(C0.nom)} terminées<br>🎯 <b>${precision} %</b> de bonnes réponses<br>💯 <b>${S.stats.parfaites}</b> leçons sans faute</p>`)}
 ${sec('serie', '🔥 Série', `<p class="gros">🔥 ${S.serie}</p><p>jour${S.serie > 1 ? 's' : ''} de code d'affilée · record : ${S.serieMax}</p>`)}
 ${sec('jours', '📅 Âge de codeur', `<p>${P} code depuis <b id="nb-jours">?</b> jour(s), soit <b id="nb-heures">?</b> heures !</p>`)}
 ${sec('badges', '🎖️ Mes badges', commences.length ? commences.map(c => `<span class="badge ${c.id}">${c.emoji} ${esc(c.nom)}</span>`).join('') : '<p>Pas encore de badge.</p>')}
 ${sec('jaime', '📝 J\'aime', `<ul>${listePassions.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`)}
 ${sec('scores', '🏆 Mes cours', `<table>${COURS.map(c => `<tr><td>${c.emoji} ${esc(c.nom)}</td><td style="width:45%"><div class="barre"><div style="width:${pourcentCours(c)}%"></div></div></td><td>${pourcentCours(c)} %</td></tr>`).join('')}</table>`, { ancre: 'cours' })}
 ${sec('succes', '🏅 Vitrine de succès', succes.length ? succes.map(x => `<span class="succes-e" title="${esc(x.nom)}">${x.e}</span>`).join('') + `<p>${succes.length} succès sur ${SUCCES.length}</p>` : '<p>Aucun succès pour l\'instant.</p>')}
-${sec('terminal', '🖥️ Terminal', `<div class="terminal">&gt;&gt;&gt; print("Salut, moi c'est ${P} !")\nSalut, moi c'est ${P} !\n&gt;&gt;&gt; <span class="curseur">▌</span></div>`)}
+${sec('terminal', titreCode, `<div class="terminal">${codePage}</div>`)}
 ${sec('motbip', '🤖 Le mot de Bip', `<div class="ligne-bip">${bip('clin', '', S.tenue)}<div class="bulle">Bienvenue ! ${P} a construit cette page morceau par morceau, en apprenant à coder avec moi. Bonne visite !</div></div>`)}
 ${sec('humeur', '🌤️ Humeur de Bip', '<p class="gros" id="humeur-e">🙂</p><p id="humeur-t">…</p>')}
 ${sec('horloge', '⏰ Horloge', '<p class="gros" id="horloge">--:--:--</p>')}
@@ -1700,11 +1748,11 @@ ${sec('jeu', '🎮 Attrape Bip !', `<p>Clique sur Bip le plus de fois possible e
 ${sec('livre', '✍️ Livre d\'or', '<p><input id="livre-nom" placeholder="Ton pseudo" maxlength="30"> <input id="livre-msg" placeholder="Ton message" maxlength="200" style="width:min(340px,100%)"> <button id="btn-livre">Signer</button></p><div id="livre-liste"></div>', { ancre: 'livre', large: true })}
 ${album}
 </main>
-<footer>Page créée par ${P} avec Natx Code · ${n}/${totalMorceaux} morceaux</footer>`;
+<footer>Page ${esc(C0.nom)} créée par ${P} avec Natx Code · ${n}/${totalMorceaux} morceaux</footer>`;
 
   /* --- ce qui bouge --- */
   const actifs = Object.keys(SCRIPTS_PAGE).filter(D);
-  const donnees = { pseudo, couleur: coul, debut: S.debut, citations: CITATIONS, humeurs: HUMEURS, prefere: prefere.id, secret: `${pseudo} a appris à coder avec Natx Code et a déjà débloqué ${n} morceaux de cette page !` };
+  const donnees = { pseudo, couleur: coul, debut: S.debut, citations: CITATIONS, humeurs: HUMEURS, prefere: prefere.id, secret: `${pseudo} apprend ${C0.nom} avec Natx Code et a déjà débloqué ${n} morceaux de cette page !` };
   const js = actifs.length
     ? `<script>(function(){var D=${JSON.stringify(donnees).replace(/</g, '\\u003c')};var M=${MEMO_PAGE};\n${actifs.map(id => `try{(${SCRIPTS_PAGE[id].toString()})(D,M);}catch(e){console.warn(e);}`).join('\n')}\n})();</script>`
     : '';
@@ -1725,41 +1773,49 @@ ${js}
 }
 
 function vuePage() {
-  const n = morceauxDebloques().length, total = MORCEAUX.length;
-  const groupes = COURS.map(c => {
-    const ms = MORCEAUX.filter(m => m.c === c.id);
-    return `<div class="carte"><h3>${c.emoji} ${esc(c.nom)} <small style="color:var(--texte2)">· ${ms.filter(morceauDebloque).length}/${ms.length}</small></h3>
-      ${ms.map(m => { const ok = morceauDebloque(m); return `<div class="morceau${ok ? '' : ' bloque'}"><span class="e">${ok ? m.e : '🔒'}</span>
-        <div><b>${esc(m.nom)}</b><small>${ok ? esc(m.desc) : `Leçon « ${esc(titreLecon(m))} »`}</small></div>
-        ${ok ? '' : `<button class="btn btn-petit btn-blanc" data-action="debloquer" data-id="${m.id}">Débloquer</button>`}</div>`; }).join('')}</div>`;
-  }).join('');
-  return `<div class="vue-titre"><span class="gros">🧩</span><div><h1>Ma page</h1><p>Chaque leçon terminée ajoute un morceau à ta page web perso : les parties de la page d'abord, puis des autocollants pour ton album 📒. Au bout des ${total} leçons, elle est complète !</p></div></div>
-    <div class="objectif-mini"><div class="barre violet"><div style="width:${Math.round(100 * n / total)}%"></div></div><small>${n}/${total} morceaux</small></div>
-    <div class="page-cadre"><div class="page-barre"><span class="pts"><i></i><i></i><i></i></span><span class="url">ma-page.html</span></div>
+  const ids = coursDeLaPage(), CS = ids.map(coursParId);
+  const nomPage = CS.map(c => c.nom).join(' + ');
+  const ms = morceauxDeLaPage(ids);
+  const n = ms.filter(morceauDebloque).length, total = ms.length || 1;
+  // choix des cours de la page : 1 cours = page de ce cours, 2 ou 3 = une seule page qui les mélange
+  const choix = `<div class="onglets-cours" role="group" aria-label="Cours de ma page">${COURS.map(x => { const on = ids.includes(x.id); return `<button class="onglet${on ? ' actif' : ''}" data-action="page-cours" data-id="${x.id}" aria-pressed="${on}">
+      <span class="e">${x.emoji}</span><span class="nm">${esc(x.nom)}</span><small>${on ? '✔' : '+'}</small></button>`; }).join('')}</div>`;
+  const liste = (titre, morceaux) => morceaux.length ? `<div class="carte"><h3>${titre} <small style="color:var(--texte2)">· ${morceaux.filter(morceauDebloque).length}/${morceaux.length}</small></h3>
+      ${morceaux.map(m => { const ok = morceauDebloque(m); const co = coursParId(m.c); return `<div class="morceau${ok ? '' : ' bloque'}"><span class="e">${ok ? m.e : '🔒'}</span>
+        <div><b>${esc(m.nom)}</b><small>${CS.length > 1 ? co.emoji + ' ' : ''}${ok ? esc(m.desc) : `Leçon « ${esc(titreLecon(m))} »`}</small></div>
+        ${ok ? '' : `<button class="btn btn-petit btn-blanc" data-action="debloquer" data-c="${m.c}" data-k="${m.k}">Débloquer</button>`}</div>`; }).join('')}</div>` : '';
+  const groupes = liste('🧩 Les parties de la page', ms.filter(m => m.type !== 'autocollant')) + liste('📒 Les autocollants de l\'album', ms.filter(m => m.type === 'autocollant'));
+  return `<div class="vue-titre"><span class="gros">🧩</span><div><h1>Ma page ${CS.map(c => c.emoji).join('')}</h1><p>Choisis les cours de ta page : avec un seul cours, elle est faite pour lui ; avec plusieurs, elle mélange leurs morceaux. Chaque leçon de ces cours ajoute un morceau : les parties de la page d'abord, puis des autocollants pour ton album 📒.</p></div></div>
+    ${choix}
+    <div class="objectif-mini"><div class="barre violet"><div style="width:${Math.round(100 * n / total)}%"></div></div><small>${n}/${total} morceaux · ${esc(nomPage)}</small></div>
+    <div class="page-cadre"><div class="page-barre"><span class="pts"><i></i><i></i><i></i></span><span class="url">ma-page-${ids.join('-')}.html</span></div>
       <iframe id="page-apercu" class="page-apercu" sandbox="allow-scripts" title="Aperçu de ta page"></iframe></div>
     <div class="page-actions">
       <button class="btn" data-action="page-perso">✏️ Personnaliser</button>
       <button class="btn btn-blanc" data-action="page-telecharger" ${n ? '' : 'disabled'}>⬇️ Télécharger ma page</button>
     </div>
     <p style="color:var(--texte2);font-size:15px">Les cadres en pointillés 🔒 montrent les morceaux qui restent à gagner. Ils n'apparaissent pas dans la page téléchargée.</p>
-    <h2 class="section-titre">Les ${total} morceaux</h2>
+    <h2 class="section-titre">Les ${total} morceaux de ta page ${esc(nomPage)}</h2>
     <div class="grille-cartes">${groupes}</div>`;
 }
 function personnaliserPage() {
-  const P = S.page;
+  const P = S.page, ids = coursDeLaPage(), cle = ids.join('+');
+  const defaut = ids.length === 1 ? COULEURS_PAGE[ids[0]] : '#7c4dff';
   const pas = [...(P.passions || [])]; while (pas.length < 3) pas.push('');
-  const couleurs = ['#7c4dff', '#3b82f6', '#14b8a6', '#22c55e', '#f97316', '#ef4444', '#ec4899', '#0f172a'];
-  modale(`<h2>✏️ Personnaliser ma page</h2><p>Ces textes apparaissent sur ta page quand tu as débloqué le bon morceau. Pas de vrai nom ni d'infos perso !</p>
+  const actuelle = (P.couleurs || {})[cle] || defaut;
+  const couleurs = [...new Set([defaut, '#7c4dff', '#3b82f6', '#14b8a6', '#22c55e', '#f97316', '#ef4444', '#ec4899', '#0f172a'].filter(Boolean))];
+  modale(`<h2>✏️ Personnaliser ma page</h2><p>Ta devise, tes passions et la couleur de ta page. Pas de vrai nom ni d'infos perso !</p>
     <label class="pp-lbl">✒️ Ta devise<input class="saisie" id="pp-devise" maxlength="80" value="${esc(P.devise)}" placeholder="Un jour, je coderai mon propre jeu vidéo."></label>
     <div class="pp-lbl">📝 Ce que tu aimes${pas.slice(0, 3).map(v => `<input class="saisie pp-passion" maxlength="40" value="${esc(v)}" placeholder="Ex. : le foot, les jeux vidéo…">`).join('')}</div>
-    <div class="pp-lbl">🎨 Couleur principale<div class="pastilles">${couleurs.map(c => `<button class="pastille${c === P.couleur ? ' on' : ''}" data-action="page-couleur" data-c="${c}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
+    <div class="pp-lbl">🎨 Couleur principale<div class="pastilles">${couleurs.map(c => `<button class="pastille${c === actuelle ? ' on' : ''}" data-action="page-couleur" data-c="${c}" style="background:${c}" aria-label="Couleur ${c}"></button>`).join('')}</div></div>
     <div class="modale-boutons"><button class="btn" data-action="page-perso-ok">Enregistrer</button><button class="lien" data-action="fermer">Annuler</button></div>`, { large: true });
 }
-function telechargerPage() {
-  const blob = new Blob([genererPage(false)], { type: 'text/html' });
+function telechargerPage(ids = coursDeLaPage()) {
+  const blob = new Blob([genererPage(false, ids)], { type: 'text/html' });
+  const cid = ids.join('-');
   const nom = (S.nom || 'perso').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'perso';
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob); a.download = `ma-page-${nom}.html`;
+  a.href = URL.createObjectURL(blob); a.download = `ma-page-${cid}-${nom}.html`;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   toast('⬇️', 'Ta page est téléchargée !', 'Ouvre le fichier pour la voir dans ton navigateur.');
