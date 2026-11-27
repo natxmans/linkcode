@@ -1,4 +1,4 @@
-/* ===== Natx Code — moteur du jeu ===== */
+/* ===== LinkCode — moteur du jeu ===== */
 (() => {
 'use strict';
 
@@ -438,7 +438,7 @@ function rendre() {
   app.innerHTML = `
   <div class="coque">
     <nav class="menu" aria-label="Menu principal">
-      <div class="logo">${bip('content')}<span class="lbl">natx<b>code</b></span></div>
+      <div class="logo">${bip('content')}<span class="lbl">link<b>code</b></span></div>
       ${[['apprendre', '🏠', 'Apprendre'], ['page', '🧩', 'Ma page'], ['entrainement', '💪', 'Entraînement'], ['ligue', '🏆', 'Ligue'], ['boutique', '🛒', 'Boutique'], ['profil', '👤', 'Profil']]
         .map(([id, e, n]) => `<button class="nav-item${vue === id ? ' actif' : ''}" data-action="vue" data-vue="${id}"><span class="ico">${e}</span><span class="lbl">${n}</span></button>`).join('')}
     </nav>
@@ -1498,7 +1498,7 @@ const HUMEURS = [
 ];
 // Ces fonctions sont recopiées telles quelles dans la page (D = données, M = mémoire du navigateur).
 const SCRIPTS_PAGE = {
-  console: (D) => { console.log('%c🤖 Salut le curieux ! Cette page a été codée par ' + D.pseudo + ' avec Natx Code.', 'font-size:15px;font-weight:bold;color:' + D.couleur); },
+  console: (D) => { console.log('%c🤖 Salut le curieux ! Cette page a été codée par ' + D.pseudo + ' avec LinkCode.', 'font-size:15px;font-weight:bold;color:' + D.couleur); },
   jours: (D) => { const n = Math.floor((Date.now() - new Date(D.debut + 'T00:00:00').getTime()) / 864e5) + 1; document.getElementById('nb-jours').textContent = n; document.getElementById('nb-heures').textContent = n * 24; },
   visites: (D, M) => { const v = (+M.getItem('mapage-visites') || 0) + 1; M.setItem('mapage-visites', v); document.getElementById('nb-visites').textContent = v; },
   like: (D, M) => {
@@ -1711,7 +1711,7 @@ main>.bloc,main>.verrou{margin:0}.large{grid-column:1/-1}nav{display:flex;justif
   const codePage = CS.map(c => codes[c.id] || '').filter(Boolean).join('\n\n') + ' <span class="curseur">▌</span>';
   const titreCode = CS.length > 1 ? '🖥️ Mon code' : ({ python: '🖥️ Terminal Python', javascript: '🖥️ Console JavaScript', html: '🖥️ Mon code HTML' }[CS[0].id] || '🖥️ Code');
   const police = D('police') ? '<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap" rel="stylesheet">' : '';
-  const cache = D('cache') ? `<!-- 👋 Bravo, tu lis le code source ! Cette page a été construite morceau par morceau par ${P.replace(/--/g, '- -')} en apprenant à coder avec Natx Code. -->\n` : '';
+  const cache = D('cache') ? `<!-- 👋 Bravo, tu lis le code source ! Cette page a été construite morceau par morceau par ${P.replace(/--/g, '- -')} en apprenant à coder avec LinkCode. -->\n` : '';
   const corps = `${cache}${bloc('banniere', `<div class="banniere"><span>★ Bienvenue sur la page ${esc(C0.nom)} de ${P} ★ ${n} morceaux débloqués sur ${totalMorceaux} ★ Fabriquée en apprenant à coder ★</span></div>`)}
 <header>
 ${bloc('avatar', `<div class="avatar">${bip('heureux', '', S.tenue)}</div>`)}
@@ -1722,7 +1722,7 @@ ${bloc('menu', '<nav><a href="#moi">👤 Moi</a> <a href="#cours">📚 Mes cours
 ${bloc('sombre', '<button id="btn-sombre" class="btn-sombre">🌙 Mode sombre</button>')}
 </header>
 <main>
-${sec('presentation', '💬 Qui suis-je ?', `<p>Salut ! Moi, c'est <b>${P}</b>. J'apprends <b>${esc(CS.map(c => c.nom).join(' et '))}</b> sur Natx Code : j'ai déjà terminé <b>${faitesCours}</b> leçon${faitesCours > 1 ? 's' : ''} sur ${leconsCours.length} (${pourcentPage} %). Ma page compte <b>${n}</b> morceaux sur ${totalMorceaux} !</p>`, { ancre: 'moi', large: true })}
+${sec('presentation', '💬 Qui suis-je ?', `<p>Salut ! Moi, c'est <b>${P}</b>. J'apprends <b>${esc(CS.map(c => c.nom).join(' et '))}</b> sur LinkCode : j'ai déjà terminé <b>${faitesCours}</b> leçon${faitesCours > 1 ? 's' : ''} sur ${leconsCours.length} (${pourcentPage} %). Ma page compte <b>${n}</b> morceaux sur ${totalMorceaux} !</p>`, { ancre: 'moi', large: true })}
 ${sec('fiche', '🪪 Fiche de perso', `<table><tr><td>Pseudo</td><td><b>${P}</b></td></tr><tr><td>Niveau</td><td><b>${niveau}</b></td></tr><tr><td>Ligue</td><td><b>${lg.e} ${lg.nom}</b></td></tr><tr><td>Cours</td><td><b>${CS.map(c => `${c.emoji} ${esc(c.nom)} · ${pourcentCours(c)} %`).join('<br>')}</b></td></tr><tr><td>Tenue de Bip</td><td><b>${esc(tenue)}</b></td></tr></table>`)}
 ${sec('niveau', '📈 Niveau', `<p class="gros">Niv. ${niveau}</p><div class="barre"><div style="width:${S.xp % 100}%"></div></div><p>Encore ${100 - S.xp % 100} XP avant le niveau ${niveau + 1}</p>`)}
 ${sec('stats', '📊 Statistiques', `<p>⚡ <b>${S.xp}</b> XP<br>📚 <b>${faitesCours}</b> leçons de ${esc(C0.nom)} terminées<br>🎯 <b>${precision} %</b> de bonnes réponses<br>💯 <b>${S.stats.parfaites}</b> leçons sans faute</p>`)}
@@ -1748,11 +1748,11 @@ ${sec('jeu', '🎮 Attrape Bip !', `<p>Clique sur Bip le plus de fois possible e
 ${sec('livre', '✍️ Livre d\'or', '<p><input id="livre-nom" placeholder="Ton pseudo" maxlength="30"> <input id="livre-msg" placeholder="Ton message" maxlength="200" style="width:min(340px,100%)"> <button id="btn-livre">Signer</button></p><div id="livre-liste"></div>', { ancre: 'livre', large: true })}
 ${album}
 </main>
-<footer>Page ${esc(C0.nom)} créée par ${P} avec Natx Code · ${n}/${totalMorceaux} morceaux</footer>`;
+<footer>Page ${esc(C0.nom)} créée par ${P} avec LinkCode · ${n}/${totalMorceaux} morceaux</footer>`;
 
   /* --- ce qui bouge --- */
   const actifs = Object.keys(SCRIPTS_PAGE).filter(D);
-  const donnees = { pseudo, couleur: coul, debut: S.debut, citations: CITATIONS, humeurs: HUMEURS, prefere: prefere.id, secret: `${pseudo} apprend ${C0.nom} avec Natx Code et a déjà débloqué ${n} morceaux de cette page !` };
+  const donnees = { pseudo, couleur: coul, debut: S.debut, citations: CITATIONS, humeurs: HUMEURS, prefere: prefere.id, secret: `${pseudo} apprend ${C0.nom} avec LinkCode et a déjà débloqué ${n} morceaux de cette page !` };
   const js = actifs.length
     ? `<script>(function(){var D=${JSON.stringify(donnees).replace(/</g, '\\u003c')};var M=${MEMO_PAGE};\n${actifs.map(id => `try{(${SCRIPTS_PAGE[id].toString()})(D,M);}catch(e){console.warn(e);}`).join('\n')}\n})();</script>`
     : '';
@@ -1822,7 +1822,7 @@ function telechargerPage(ids = coursDeLaPage()) {
 }
 
 /* ======================================================================
-   COMPTE EN LIGNE (facultatif) — sauvegarde sur le serveur Natx Code, cadeaux et annonce de l'admin
+   COMPTE EN LIGNE (facultatif) — sauvegarde sur le serveur LinkCode, cadeaux et annonce de l'admin
    Sans compte, rien ne change : la partie reste dans le navigateur.
    ====================================================================== */
 const API_COMPTES = (() => {
@@ -1999,7 +1999,7 @@ function montrerCadeau() {
   modale(`<div class="gros-emoji" style="animation:pop .5s">🎁</div><h2>Tu as reçu un cadeau !</h2>
     <div style="font-size:30px;font-weight:700;margin:6px 0 10px">${g.gemmes ? `<span style="color:var(--bleu)">+${g.gemmes} 💎</span>` : ''} ${g.vies ? `<span style="color:var(--rouge)">+${g.vies} ❤️</span>` : ''}</div>
     ${g.messages.map(m => `<p class="bulle" style="text-align:left;white-space:pre-wrap">« ${esc(m)} »</p>`).join('')}
-    <p style="font-size:14px">De la part de l'équipe Natx Code</p>
+    <p style="font-size:14px">De la part de l'équipe LinkCode</p>
     <div class="modale-boutons"><button class="btn" data-action="fermer-rendre">Merci !</button></div>`);
 }
 

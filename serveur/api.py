@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NATX CODE — serveur des comptes joueurs (sauvegarde en ligne) et de l'espace admin.
+"""LINKCODE — serveur des comptes joueurs (sauvegarde en ligne) et de l'espace admin (page /admin/).
 
 Uniquement la bibliothèque standard de Python (3.9 ou plus) : WSGI + SQLite.
 
@@ -29,10 +29,11 @@ import sqlite3
 import hashlib
 import secrets
 import getpass
+import mimetypes
 import threading
 import unicodedata
 from socketserver import ThreadingMixIn
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 from wsgiref.simple_server import make_server, WSGIServer, WSGIRequestHandler
 
 try:
@@ -107,7 +108,30 @@ CREATE TABLE IF NOT EXISTS sessions_admin (jeton_hash TEXT PRIMARY KEY, admin_id
   expire_le INTEGER NOT NULL, vu_le INTEGER);
 CREATE TABLE IF NOT EXISTS limites (cle TEXT PRIMARY KEY, debut INTEGER NOT NULL, compte INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS journal (id INTEGER PRIMARY KEY, admin TEXT, action TEXT NOT NULL, cible TEXT, cree_le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS actions_faites (cle TEXT PRIMARY KEY, cree_le INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS erreurs (id INTEGER PRIMARY KEY, cree_le INTEGER NOT NULL, route TEXT, type TEXT, message TEXT);
 """
+
+
+def ajouter_colonnes(db, table, colonnes):
+    deja = {r[1] for r in db.execute(f'PRAGMA table_info({table})')}
+    nouvelles = [c for c in colonnes if c.split()[0] not in deja]
+    for c in nouvelles:
+        db.execute(f'ALTER TABLE {table} ADD COLUMN {c}')
+    return [c.split()[0] for c in nouvelles]
+
+
+def migrer(db):
+    """Mise à niveau d'une base existante : on ajoute, on ne supprime jamais rien."""
+    ajouter_colonnes(db, 'admins', ["role TEXT NOT NULL DEFAULT 'admin'", 'actif INTEGER NOT NULL DEFAULT 1',
+                                    'doit_changer_mdp INTEGER NOT NULL DEFAULT 0', 'cree_par TEXT'])
+    if ajouter_colonnes(db, 'sessions_admin', ['csrf TEXT']):
+        db.execute('DELETE FROM sessions_admin')  # anciennes sessions (sans jeton anti-CSRF) : on se reconnecte
+    # le tout premier compte admin (celui de Nathan) devient super administrateur s'il n'y en a pas encore
+    if not db.execute("SELECT 1 FROM admins WHERE role='super_admin'").fetchone():
+        premier = db.execute('SELECT id FROM admins ORDER BY id LIMIT 1').fetchone()
+        if premier:
+            db.execute("UPDATE admins SET role='super_admin' WHERE id=?", (premier['id'],))
 
 
 # ---------------------------------------------------------------- outils
@@ -162,6 +186,7 @@ def connexion():
     if not _schema_ok:
         with _verrou_schema:
             db.executescript(SCHEMA)
+            migrer(db)
             _schema_ok = True
     return db
 
@@ -281,6 +306,7 @@ class Requete:
         self.methode = environ.get('REQUEST_METHOD', 'GET').upper()
         self.chemin = environ.get('PATH_INFO', '/') or '/'
         # le site peut être monté sous un chemin (ex. /natxcode) : l'hébergeur le retire (SCRIPT_NAME) ou pas
+        self.base = (environ.get('SCRIPT_NAME') or '').rstrip('/') or PREFIXE
         if PREFIXE and (self.chemin == PREFIXE or self.chemin.startswith(PREFIXE + '/')):
             self.chemin = self.chemin[len(PREFIXE):] or '/'
         self.query = {k: v[0] for k, v in parse_qs(environ.get('QUERY_STRING', '')).items()}
@@ -312,11 +338,23 @@ class Requete:
     def entete(self, nom):
         return self.environ.get('HTTP_' + nom.upper().replace('-', '_'))
 
+    def cookie(self, nom):
+        for morceau in (self.environ.get('HTTP_COOKIE') or '').split(';'):
+            k, _, v = morceau.strip().partition('=')
+            if k == nom:
+                return v
+        return None
 
-def entetes_securite():
+
+def entetes_securite(statique=False):
+    if statique:  # la page admin : ses propres fichiers + les polices Google, rien d'autre
+        csp = ("default-src 'self'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+               "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    else:
+        csp = "default-src 'none'; frame-ancestors 'none'"
     h = [('X-Content-Type-Options', 'nosniff'), ('Referrer-Policy', 'no-referrer'),
-         ('X-Frame-Options', 'DENY'), ('Cache-Control', 'no-store'),
-         ('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'")]
+         ('X-Frame-Options', 'DENY'), ('Cache-Control', 'no-cache' if statique else 'no-store'),
+         ('Content-Security-Policy', csp)]
     if HTTPS:
         h.append(('Strict-Transport-Security', 'max-age=31536000'))
     return h
@@ -330,12 +368,13 @@ def entetes_cors(req):
     return []
 
 
-def reponse_json(code, donnees, req=None):
+def reponse_json(code, donnees, req=None, extra=()):
+    """req = requête du jeu (on ajoute le CORS) ; None pour la page admin (même site, pas de CORS)."""
     corps = json.dumps(donnees, ensure_ascii=False).encode('utf-8')
     entetes = [('Content-Type', 'application/json; charset=utf-8'), ('Content-Length', str(len(corps)))] + entetes_securite()
     if req is not None:
         entetes += entetes_cors(req)
-    return code, entetes, [corps]
+    return code, entetes + list(extra), [corps]
 
 
 # ---------------------------------------------------------------- comptes joueurs
@@ -535,21 +574,67 @@ def supprimer_compte(db, id_):
     db.execute('DELETE FROM comptes WHERE id=?', (id_,))
 
 
-# ---------------------------------------------------------------- espace admin
-def session_admin(req, db):
-    jeton = req.entete('X-Admin') or ''
+# ---------------------------------------------------------------- espace admin (comme celui de Natx Royale)
+# Page servie par ce serveur (/admin/), session = cookie HttpOnly SameSite=Strict + jeton anti-CSRF,
+# rôles et permissions vérifiés ICI à chaque requête (le menu de la page ne fait que suivre).
+ROLES = {'super_admin': 'Super administrateur', 'admin': 'Administrateur', 'moderateur': 'Modérateur'}
+_TOUS = set(ROLES)
+PERMISSIONS = {
+    'tableau': _TOUS, 'joueurs.voir': _TOUS, 'joueurs.moderer': _TOUS, 'contenu': _TOUS,
+    'joueurs.supprimer': {'super_admin', 'admin'}, 'cadeaux': {'super_admin', 'admin'}, 'annonce': {'super_admin', 'admin'},
+    'journal': {'super_admin', 'admin'}, 'serveur': {'super_admin', 'admin'},
+    'sauvegardes': {'super_admin'}, 'admins': {'super_admin'},
+}
+COOKIE_ADMIN = 'nxc_admin'
+DEMARRE_LE = time.time()
+
+
+def permissions_de(role):
+    return sorted(p for p, roles in PERMISSIONS.items() if role in roles)
+
+
+def mot_de_passe_provisoire(n=10):
+    return ''.join(secrets.choice(ALPHABET) for _ in range(n))
+
+
+def cookie_session(req, valeur, age):
+    # le cookie ne sert que pour ce site (pas pour Chrysalide ni Natx Royale, sur le même domaine)
+    c = f'{COOKIE_ADMIN}={valeur}; Path={req.base or ""}/; HttpOnly; SameSite=Strict; Max-Age={age}'
+    return ('Set-Cookie', c + ('; Secure' if HTTPS else ''))
+
+
+def session_admin(req, db, permission=None, ecriture=False, libre=False):
+    """Vérifie la session, le jeton anti-CSRF (modifications) et la permission demandée."""
+    jeton = req.cookie(COOKIE_ADMIN) or ''
     if not re.fullmatch(r'[A-Za-z0-9_-]{30,80}', jeton):
-        raise Erreur(401, 'Connexion admin nécessaire.')
+        raise Erreur(401, 'Connexion nécessaire.')
     h = hashlib.sha256(jeton.encode()).hexdigest()
-    s = db.execute('SELECT s.*, a.identifiant FROM sessions_admin s JOIN admins a ON a.id=s.admin_id WHERE s.jeton_hash=?', (h,)).fetchone()
+    s = db.execute("""SELECT s.*, a.identifiant, a.role, a.actif, a.doit_changer_mdp FROM sessions_admin s
+        JOIN admins a ON a.id = s.admin_id WHERE s.jeton_hash=?""", (h,)).fetchone()
     t = maintenant()
-    if not s or s['expire_le'] < t or (s['vu_le'] and t - s['vu_le'] > INACTIVITE_ADMIN):
+    if not s or s['expire_le'] < t or (s['vu_le'] and t - s['vu_le'] > INACTIVITE_ADMIN) or not s['actif']:
         if s:
             db.execute('DELETE FROM sessions_admin WHERE jeton_hash=?', (h,))
-        raise Erreur(401, 'Session admin expirée : reconnecte-toi.')
+        raise Erreur(401, 'Session expirée, reconnecte-toi.')
+    if s['role'] not in ROLES:
+        raise Erreur(403, 'Accès refusé.')
+    if ecriture and not hmac.compare_digest(req.entete('X-CSRF') or '', s['csrf'] or ''):
+        raise Erreur(403, 'Requête refusée (jeton de sécurité manquant) : recharge la page.')
+    if s['doit_changer_mdp'] and not libre:
+        raise Erreur(403, "Change d'abord ton mot de passe provisoire (page « Mon compte »).")
+    if permission and s['role'] not in PERMISSIONS[permission]:
+        raise Erreur(403, f"Ton rôle ({ROLES[s['role']]}) ne permet pas de faire ça.")
     if not s['vu_le'] or t - s['vu_le'] >= 60:
         db.execute('UPDATE sessions_admin SET vu_le=? WHERE jeton_hash=?', (t, h))
     return s
+
+
+def exiger_mdp(db, s, d):
+    """Pour les actions graves, on redemande le mot de passe de l'admin connecté."""
+    a = db.execute('SELECT hash_mdp FROM admins WHERE id=?', (s['admin_id'],)).fetchone()
+    mdp = d.get('mot_de_passe') if isinstance(d.get('mot_de_passe'), str) else ''
+    if not a or not verifier_mdp(mdp[:200], a['hash_mdp']):
+        raise Erreur(403, 'Mot de passe incorrect.')
 
 
 def journaliser(db, s, action, cible=None):
@@ -557,8 +642,8 @@ def journaliser(db, s, action, cible=None):
     db.execute('DELETE FROM journal WHERE id <= (SELECT MAX(id) - 2000 FROM journal)')
 
 
-def admin_connexion(req, db):
-    d = req.json()
+def verifier_admin(req, db, d):
+    """Identifiant + mot de passe d'un admin (connexion, et « Code oublié ? » de la page outils)."""
     ident = nettoyer(d.get('identifiant'), 60).lower()
     mdp = d.get('mot_de_passe') if isinstance(d.get('mot_de_passe'), str) else ''
     if not limite(db, 'admin:ip:' + req.ip_hash, 8, 900) or not limite(db, 'admin:id:' + hashlib.sha256(ident.encode()).hexdigest()[:16], 8, 900):
@@ -567,20 +652,41 @@ def admin_connexion(req, db):
     ok = verifier_mdp(mdp[:200], a['hash_mdp'] if a else hash_factice()) and a is not None
     if not ok:
         raise Erreur(401, 'Identifiant ou mot de passe incorrect.')
+    if not a['actif']:
+        raise Erreur(403, 'Ce compte administrateur est désactivé.')
+    return a, ident
+
+
+def admin_connexion(req, db):
+    a, ident = verifier_admin(req, db, req.json())
     t = maintenant()
-    jeton = secrets.token_urlsafe(32)
+    jeton, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
     db.execute('DELETE FROM sessions_admin WHERE expire_le < ? OR vu_le < ?', (t, t - INACTIVITE_ADMIN))
-    db.execute('INSERT INTO sessions_admin(jeton_hash, admin_id, cree_le, expire_le, vu_le) VALUES (?,?,?,?,?)',
-               (hashlib.sha256(jeton.encode()).hexdigest(), a['id'], t, t + DUREE_SESSION_ADMIN, t))
+    db.execute('INSERT INTO sessions_admin(jeton_hash, admin_id, cree_le, expire_le, vu_le, csrf) VALUES (?,?,?,?,?,?)',
+               (hashlib.sha256(jeton.encode()).hexdigest(), a['id'], t, t + DUREE_SESSION_ADMIN, t, csrf))
     db.execute('UPDATE admins SET derniere_connexion=? WHERE id=?', (t, a['id']))
     journaliser(db, {'identifiant': ident}, 'connexion')
-    return 200, {'jeton': jeton, 'identifiant': ident}
+    return 200, {'ok': True, 'identifiant': ident, 'csrf': csrf, 'doit_changer_mdp': bool(a['doit_changer_mdp'])}, \
+        [cookie_session(req, jeton, DUREE_SESSION_ADMIN)]
+
+
+def admin_verifier_identite(req, db):
+    """Page outils.html (sur GitHub) : « Code oublié ? » → le compte admin prouve que c'est bien toi. Pas de session."""
+    _, ident = verifier_admin(req, db, req.json())
+    return 200, {'ok': True, 'identifiant': ident}
 
 
 def admin_deconnexion(req, db):
-    jeton = req.entete('X-Admin') or ''
-    db.execute('DELETE FROM sessions_admin WHERE jeton_hash=?', (hashlib.sha256(jeton.encode()).hexdigest(),))
-    return 200, {'ok': True}
+    jeton = req.cookie(COOKIE_ADMIN)
+    if jeton:
+        db.execute('DELETE FROM sessions_admin WHERE jeton_hash=?', (hashlib.sha256(jeton.encode()).hexdigest(),))
+    return 200, {'ok': True}, [cookie_session(req, '', 0)]
+
+
+def admin_moi(req, db):
+    s = session_admin(req, db, libre=True)
+    return 200, {'identifiant': s['identifiant'], 'role': s['role'], 'role_nom': ROLES[s['role']], 'roles': ROLES,
+                 'permissions': permissions_de(s['role']), 'csrf': s['csrf'], 'doit_changer_mdp': bool(s['doit_changer_mdp'])}
 
 
 def ligne_joueur(c):
@@ -593,25 +699,37 @@ def ligne_joueur(c):
             'motif_blocage': c['motif_blocage'] or '', 'mdp_provisoire': bool(c['mdp_provisoire'])}
 
 
+def liste_sauvegardes():
+    dossier = os.path.join(DONNEES, 'sauvegardes')
+    if not os.path.isdir(dossier):
+        return []
+    fichiers = [f for f in os.listdir(dossier) if f.endswith('.db')]
+    infos = [{'nom': f, 'taille': os.path.getsize(os.path.join(dossier, f)), 'date': int(os.path.getmtime(os.path.join(dossier, f)))} for f in fichiers]
+    return sorted(infos, key=lambda x: -x['date'])
+
+
 def admin_tableau(req, db):
-    s = session_admin(req, db)
-    j = aujourdhui()
+    s = session_admin(req, db, 'tableau')
     t = maintenant()
 
     def actifs(jours):
-        depuis = aujourdhui(t - (jours - 1) * 86400)
-        return db.execute('SELECT COUNT(DISTINCT compte_id) n FROM visites WHERE jour >= ?', (depuis,)).fetchone()['n']
+        return db.execute('SELECT COUNT(DISTINCT compte_id) n FROM visites WHERE jour >= ?', (aujourdhui(t - (jours - 1) * 86400),)).fetchone()['n']
     total = db.execute('SELECT COUNT(*) n, COALESCE(SUM(lecons),0) l, COALESCE(SUM(xp),0) x FROM comptes').fetchone()
     par_jour = [dict(r) for r in db.execute('SELECT jour, COUNT(*) n FROM visites WHERE jour >= ? GROUP BY jour ORDER BY jour',
                                             (aujourdhui(t - 13 * 86400),))]
     top = [ligne_joueur(c) for c in db.execute('SELECT * FROM comptes ORDER BY xp DESC, id LIMIT 10')]
+    sauv = liste_sauvegardes()
     return 200, {
-        'admin': s['identifiant'], 'aujourdhui': j,
+        'admin': s['identifiant'], 'aujourdhui': aujourdhui(t),
         'comptes': total['n'], 'lecons': total['l'], 'xp': total['x'],
         'actifs_jour': actifs(1), 'actifs_7j': actifs(7), 'actifs_30j': actifs(30),
         'nouveaux_7j': db.execute('SELECT COUNT(*) n FROM comptes WHERE cree_le >= ?', (t - 7 * 86400,)).fetchone()['n'],
         'bloques': db.execute('SELECT COUNT(*) n FROM comptes WHERE bloque=1').fetchone()['n'],
+        'cadeaux': db.execute('SELECT COUNT(*) n FROM cadeaux WHERE annule_le IS NULL').fetchone()['n'],
         'par_jour': par_jour, 'top': top, 'annonce': lire_reglage(db, 'annonce'),
+        'serveur': {'depuis_s': int(time.time() - DEMARRE_LE),
+                    'erreurs_24h': db.execute('SELECT COUNT(*) n FROM erreurs WHERE cree_le >= ?', (t - 86400,)).fetchone()['n']},
+        'sauvegardes': {'nb': len(sauv), 'derniere': sauv[0]['date'] if sauv else None},
     }
 
 
@@ -620,7 +738,7 @@ TRIS = {'xp': 'xp DESC, id', 'lecons': 'lecons DESC, id', 'vu': 'COALESCE(vu_le,
 
 
 def admin_joueurs(req, db):
-    session_admin(req, db)
+    session_admin(req, db, 'joueurs.voir')
     q = cle_pseudo(nettoyer(req.query.get('q'), 40))
     tri = TRIS.get(req.query.get('tri'), TRIS['vu'])
     page = entier(req.query.get('page'), 0, 10000)
@@ -639,7 +757,7 @@ def compte_existant(db, id_):
 
 
 def admin_joueur(req, db, id_):
-    session_admin(req, db)
+    session_admin(req, db, 'joueurs.voir')
     c = compte_existant(db, id_)
     visites = [r['jour'] for r in db.execute('SELECT jour FROM visites WHERE compte_id=? ORDER BY jour DESC LIMIT 60', (id_,))]
     cadeaux = [dict(r) for r in db.execute("""SELECT g.id, g.gemmes, g.vies, g.message, g.cree_le, g.annule_le, r.recu_le
@@ -652,8 +770,53 @@ def admin_joueur(req, db, id_):
     return 200, {'joueur': ligne_joueur(c), 'visites': visites, 'cadeaux': cadeaux, 'etat': etat}
 
 
+def admin_mdp_provisoire(req, db, id_):
+    s = session_admin(req, db, 'joueurs.moderer', ecriture=True)
+    c = compte_existant(db, id_)
+    mdp = mot_de_passe_provisoire(8)
+    db.execute('UPDATE comptes SET hash_mdp=?, mdp_provisoire=1, generation=generation+1 WHERE id=?', (hacher_mdp(mdp), id_))
+    journaliser(db, s, 'mot de passe provisoire (joueur)', c['pseudo'])
+    return 200, {'mot_de_passe': mdp, 'pseudo': c['pseudo']}
+
+
+def admin_bloquer(req, db, id_):
+    s = session_admin(req, db, 'joueurs.moderer', ecriture=True)
+    c = compte_existant(db, id_)
+    d = req.json()
+    bloque = bool(d.get('bloque'))
+    motif = nettoyer(d.get('motif'), 200) if bloque else None
+    # bloquer déconnecte aussi tous ses appareils
+    db.execute('UPDATE comptes SET bloque=?, motif_blocage=?, generation=generation+? WHERE id=?', (int(bloque), motif, int(bloque), id_))
+    journaliser(db, s, 'compte bloqué' if bloque else 'compte débloqué', c['pseudo'])
+    return 200, {'ok': True}
+
+
+def admin_renommer(req, db, id_):
+    s = session_admin(req, db, 'joueurs.moderer', ecriture=True)
+    c = compte_existant(db, id_)
+    pseudo = verifier_pseudo(nettoyer(req.json().get('pseudo'), 40))
+    try:
+        db.execute('UPDATE comptes SET pseudo=?, pseudo_cle=? WHERE id=?', (pseudo, cle_pseudo(pseudo), id_))
+    except sqlite3.IntegrityError:
+        raise Erreur(409, 'Ce pseudo est déjà pris.')
+    journaliser(db, s, f'renommé en {pseudo}', c['pseudo'])
+    return 200, {'ok': True}
+
+
+def admin_supprimer(req, db, id_):
+    s = session_admin(req, db, 'joueurs.supprimer', ecriture=True)
+    c = compte_existant(db, id_)
+    d = req.json()
+    if str(d.get('confirmation') or '') != c['pseudo']:
+        raise Erreur(428, f"Pour confirmer, tape exactement le pseudo « {c['pseudo']} ».")
+    exiger_mdp(db, s, d)
+    supprimer_compte(db, id_)
+    journaliser(db, s, 'compte supprimé', c['pseudo'])
+    return 200, {'ok': True}
+
+
 def admin_cadeau_creer(req, db):
-    s = session_admin(req, db)
+    s = session_admin(req, db, 'cadeaux', ecriture=True)
     d = req.json()
     gemmes = entier(d.get('gemmes'), 0, 100000)
     vies = entier(d.get('vies'), 0, MAX_VIES)
@@ -680,7 +843,7 @@ def admin_cadeau_creer(req, db):
 
 
 def admin_cadeaux(req, db):
-    session_admin(req, db)
+    session_admin(req, db, 'cadeaux')
     lignes = db.execute("""SELECT g.*, c.pseudo, (SELECT COUNT(*) FROM cadeaux_recus r WHERE r.cadeau_id=g.id) recus
         FROM cadeaux g LEFT JOIN comptes c ON c.id=g.compte_id ORDER BY g.id DESC LIMIT 60""").fetchall()
     return 200, {'cadeaux': [{'id': g['id'], 'pour': g['pseudo'] if g['compte_id'] else None, 'tous': g['compte_id'] is None,
@@ -689,7 +852,7 @@ def admin_cadeaux(req, db):
 
 
 def admin_cadeau_annuler(req, db, id_):
-    s = session_admin(req, db)
+    s = session_admin(req, db, 'cadeaux', ecriture=True)
     if not db.execute('UPDATE cadeaux SET annule_le=? WHERE id=? AND annule_le IS NULL', (maintenant(), id_)).rowcount:
         raise Erreur(404, 'Cadeau introuvable ou déjà annulé.')
     journaliser(db, s, f'cadeau #{id_} annulé')
@@ -697,12 +860,12 @@ def admin_cadeau_annuler(req, db, id_):
 
 
 def admin_annonce(req, db):
-    session_admin(req, db)
+    session_admin(req, db, 'annonce')
     return 200, {'annonce': lire_reglage(db, 'annonce')}
 
 
 def admin_annonce_ecrire(req, db):
-    s = session_admin(req, db)
+    s = session_admin(req, db, 'annonce', ecriture=True)
     d = req.json()
     texte = nettoyer(d.get('texte'), 300)
     style = d.get('style') if d.get('style') in STYLES_ANNONCE else 'info'
@@ -716,85 +879,197 @@ def admin_annonce_ecrire(req, db):
     return 200, {'annonce': a}
 
 
-def admin_mdp_provisoire(req, db, id_):
-    s = session_admin(req, db)
-    c = compte_existant(db, id_)
-    mdp = ''.join(secrets.choice(ALPHABET) for _ in range(8))
-    db.execute('UPDATE comptes SET hash_mdp=?, mdp_provisoire=1, generation=generation+1 WHERE id=?', (hacher_mdp(mdp), id_))
-    journaliser(db, s, 'mot de passe provisoire', c['pseudo'])
-    return 200, {'mot_de_passe': mdp, 'pseudo': c['pseudo']}
-
-
-def admin_bloquer(req, db, id_):
-    s = session_admin(req, db)
-    c = compte_existant(db, id_)
-    d = req.json()
-    bloque = bool(d.get('bloque'))
-    motif = nettoyer(d.get('motif'), 200) if bloque else None
-    # bloquer déconnecte aussi tous ses appareils
-    db.execute('UPDATE comptes SET bloque=?, motif_blocage=?, generation=generation+? WHERE id=?', (int(bloque), motif, int(bloque), id_))
-    journaliser(db, s, 'compte bloqué' if bloque else 'compte débloqué', c['pseudo'])
-    return 200, {'ok': True}
-
-
-def admin_renommer(req, db, id_):
-    s = session_admin(req, db)
-    c = compte_existant(db, id_)
-    pseudo = verifier_pseudo(nettoyer(req.json().get('pseudo'), 40))
-    try:
-        db.execute('UPDATE comptes SET pseudo=?, pseudo_cle=? WHERE id=?', (pseudo, cle_pseudo(pseudo), id_))
-    except sqlite3.IntegrityError:
-        raise Erreur(409, 'Ce pseudo est déjà pris.')
-    journaliser(db, s, f'renommé en {pseudo}', c['pseudo'])
-    return 200, {'ok': True}
-
-
-def admin_supprimer(req, db, id_):
-    s = session_admin(req, db)
-    c = compte_existant(db, id_)
-    if str(req.json().get('confirmation') or '') != c['pseudo']:
-        raise Erreur(428, f"Pour confirmer, tape exactement le pseudo « {c['pseudo']} ».")
-    supprimer_compte(db, id_)
-    journaliser(db, s, 'compte supprimé', c['pseudo'])
-    return 200, {'ok': True}
-
-
 def admin_journal(req, db):
-    session_admin(req, db)
-    return 200, {'journal': [dict(r) for r in db.execute('SELECT admin, action, cible, cree_le FROM journal ORDER BY id DESC LIMIT 150')]}
+    session_admin(req, db, 'journal')
+    return 200, {'journal': [dict(r) for r in db.execute('SELECT admin, action, cible, cree_le FROM journal ORDER BY id DESC LIMIT 200')]}
+
+
+def ligne_admin(a):
+    return {'id': a['id'], 'identifiant': a['identifiant'], 'role': a['role'], 'role_nom': ROLES.get(a['role'], a['role']),
+            'actif': bool(a['actif']), 'doit_changer_mdp': bool(a['doit_changer_mdp']), 'cree_le': a['cree_le'],
+            'derniere_connexion': a['derniere_connexion'], 'cree_par': a['cree_par']}
+
+
+def admin_existant(db, id_):
+    a = db.execute('SELECT * FROM admins WHERE id=?', (id_,)).fetchone()
+    if not a:
+        raise Erreur(404, 'Cet administrateur n\'existe pas.')
+    return a
+
+
+def admin_admins(req, db):
+    s = session_admin(req, db, 'admins')
+    return 200, {'admins': [ligne_admin(a) for a in db.execute('SELECT * FROM admins ORDER BY id')], 'roles': ROLES, 'moi': s['admin_id']}
+
+
+def admin_admin_creer(req, db):
+    s = session_admin(req, db, 'admins', ecriture=True)
+    d = req.json()
+    exiger_mdp(db, s, d)
+    ident = nettoyer(d.get('identifiant'), 60).lower()
+    if not re.fullmatch(r'[a-z0-9._-]{3,60}', ident):
+        raise Erreur(400, 'Identifiant : 3 à 60 caractères (lettres, chiffres, . _ -).')
+    role = d.get('role')
+    if role not in ROLES:
+        raise Erreur(400, 'Rôle inconnu.')
+    mdp = mot_de_passe_provisoire(12)
+    try:
+        db.execute('INSERT INTO admins(identifiant, hash_mdp, cree_le, role, doit_changer_mdp, cree_par) VALUES (?,?,?,?,1,?)',
+                   (ident, hacher_mdp(mdp), maintenant(), role, s['identifiant']))
+    except sqlite3.IntegrityError:
+        raise Erreur(409, 'Cet identifiant existe déjà.')
+    journaliser(db, s, f'admin créé ({ROLES[role]})', ident)
+    return 201, {'identifiant': ident, 'mot_de_passe': mdp}
+
+
+def reste_un_super_admin(db, sauf_id):
+    return db.execute("SELECT COUNT(*) n FROM admins WHERE role='super_admin' AND actif=1 AND id != ?", (sauf_id,)).fetchone()['n'] > 0
+
+
+def admin_admin_modifier(req, db, id_):
+    s = session_admin(req, db, 'admins', ecriture=True)
+    a = admin_existant(db, id_)
+    if a['id'] == s['admin_id']:
+        raise Erreur(400, 'Tu ne peux pas changer ton propre rôle ni te désactiver.')
+    d = req.json()
+    role = d.get('role', a['role'])
+    if role not in ROLES:
+        raise Erreur(400, 'Rôle inconnu.')
+    actif = bool(d.get('actif', a['actif']))
+    if a['role'] == 'super_admin' and (role != 'super_admin' or not actif) and not reste_un_super_admin(db, a['id']):
+        raise Erreur(400, 'Il doit toujours rester au moins un super administrateur actif.')
+    db.execute('UPDATE admins SET role=?, actif=? WHERE id=?', (role, int(actif), id_))
+    if not actif or role != a['role']:
+        db.execute('DELETE FROM sessions_admin WHERE admin_id=?', (id_,))
+    journaliser(db, s, f"admin modifié : {ROLES[role]}, {'actif' if actif else 'désactivé'}", a['identifiant'])
+    return 200, {'ok': True}
+
+
+def admin_admin_mdp(req, db, id_):
+    s = session_admin(req, db, 'admins', ecriture=True)
+    a = admin_existant(db, id_)
+    exiger_mdp(db, s, req.json())
+    mdp = mot_de_passe_provisoire(12)
+    db.execute('UPDATE admins SET hash_mdp=?, doit_changer_mdp=1 WHERE id=?', (hacher_mdp(mdp), id_))
+    db.execute('DELETE FROM sessions_admin WHERE admin_id=?', (id_,))
+    journaliser(db, s, 'mot de passe provisoire (admin)', a['identifiant'])
+    return 200, {'identifiant': a['identifiant'], 'mot_de_passe': mdp}
+
+
+def admin_compte_mdp(req, db):
+    s = session_admin(req, db, libre=True, ecriture=True)
+    d = req.json()
+    a = db.execute('SELECT hash_mdp FROM admins WHERE id=?', (s['admin_id'],)).fetchone()
+    ancien = d.get('ancien') if isinstance(d.get('ancien'), str) else ''
+    nouveau = d.get('nouveau') if isinstance(d.get('nouveau'), str) else ''
+    if not limite(db, f"admin:mdp:{s['admin_id']}", 10, 3600):
+        raise Erreur(429, "Trop d'essais. Attends un peu.")
+    if not verifier_mdp(ancien[:200], a['hash_mdp']):
+        raise Erreur(403, 'Mot de passe actuel incorrect.')
+    if len(nouveau) < 10 or len(nouveau) > 200:
+        raise Erreur(400, 'Nouveau mot de passe : 10 caractères au moins.')
+    if nouveau == ancien:
+        raise Erreur(400, 'Choisis un mot de passe différent de l\'ancien.')
+    db.execute('UPDATE admins SET hash_mdp=?, doit_changer_mdp=0 WHERE id=?', (hacher_mdp(nouveau), s['admin_id']))
+    db.execute('DELETE FROM sessions_admin WHERE admin_id=? AND jeton_hash != ?', (s['admin_id'], s['jeton_hash']))
+    journaliser(db, s, 'a changé son mot de passe')
+    return 200, {'ok': True}
+
+
+def admin_sauvegardes(req, db):
+    session_admin(req, db, 'sauvegardes')
+    return 200, {'sauvegardes': liste_sauvegardes(), 'base_taille': os.path.getsize(BASE) if os.path.exists(BASE) else 0}
+
+
+def admin_sauvegarde_creer(req, db):
+    s = session_admin(req, db, 'sauvegardes', ecriture=True)
+    chemin = faire_sauvegarde(f'natxcode-manuelle-{time.strftime("%Y%m%d-%H%M%S")}.db')
+    journaliser(db, s, 'sauvegarde manuelle', os.path.basename(chemin))
+    return 201, {'nom': os.path.basename(chemin)}
+
+
+def admin_serveur(req, db):
+    session_admin(req, db, 'serveur')
+    t = maintenant()
+    compte = lambda table: db.execute(f'SELECT COUNT(*) n FROM {table}').fetchone()['n']  # noqa: E731
+    return 200, {
+        'version_api': VERSION_API, 'python': sys.version.split()[0], 'demarre_le': int(DEMARRE_LE), 'depuis_s': int(time.time() - DEMARRE_LE),
+        'base_taille': os.path.getsize(BASE) if os.path.exists(BASE) else 0,
+        'comptes': compte('comptes'), 'visites': compte('visites'), 'cadeaux': compte('cadeaux'), 'admins': compte('admins'),
+        'sessions_admin': compte('sessions_admin'),
+        'erreurs_24h': db.execute('SELECT COUNT(*) n FROM erreurs WHERE cree_le >= ?', (t - 86400,)).fetchone()['n'],
+        'erreurs': [dict(r) for r in db.execute('SELECT cree_le, route, type, message FROM erreurs ORDER BY id DESC LIMIT 30')],
+    }
 
 
 # ---------------------------------------------------------------- aiguillage
+# (méthode, chemin, fonction, publique) : publique = appelée par le jeu (CORS) ; sinon = page admin du même site seulement
 ROUTES = [
-    ('GET', r'/api/sante', api_sante),
-    ('POST', r'/api/inscription', api_inscription),
-    ('POST', r'/api/connexion', api_connexion),
-    ('GET', r'/api/partie', api_partie_lire),
-    ('POST', r'/api/partie', api_partie_ecrire),
-    ('POST', r'/api/cadeaux', api_cadeaux),
-    ('POST', r'/api/mot-de-passe', api_mot_de_passe),
-    ('POST', r'/api/deconnexion-partout', api_deconnexion_partout),
-    ('POST', r'/api/supprimer-compte', api_supprimer_compte),
-    ('POST', r'/api/admin/connexion', admin_connexion),
-    ('POST', r'/api/admin/deconnexion', admin_deconnexion),
-    ('GET', r'/api/admin/tableau', admin_tableau),
-    ('GET', r'/api/admin/joueurs', admin_joueurs),
-    ('GET', r'/api/admin/joueurs/(\d+)', admin_joueur),
-    ('POST', r'/api/admin/joueurs/(\d+)/mot-de-passe', admin_mdp_provisoire),
-    ('POST', r'/api/admin/joueurs/(\d+)/bloquer', admin_bloquer),
-    ('POST', r'/api/admin/joueurs/(\d+)/renommer', admin_renommer),
-    ('POST', r'/api/admin/joueurs/(\d+)/supprimer', admin_supprimer),
-    ('GET', r'/api/admin/cadeaux', admin_cadeaux),
-    ('POST', r'/api/admin/cadeaux', admin_cadeau_creer),
-    ('POST', r'/api/admin/cadeaux/(\d+)/annuler', admin_cadeau_annuler),
-    ('GET', r'/api/admin/annonce', admin_annonce),
-    ('POST', r'/api/admin/annonce', admin_annonce_ecrire),
-    ('GET', r'/api/admin/journal', admin_journal),
+    ('GET', r'/api/sante', api_sante, True),
+    ('POST', r'/api/inscription', api_inscription, True),
+    ('POST', r'/api/connexion', api_connexion, True),
+    ('GET', r'/api/partie', api_partie_lire, True),
+    ('POST', r'/api/partie', api_partie_ecrire, True),
+    ('POST', r'/api/cadeaux', api_cadeaux, True),
+    ('POST', r'/api/mot-de-passe', api_mot_de_passe, True),
+    ('POST', r'/api/deconnexion-partout', api_deconnexion_partout, True),
+    ('POST', r'/api/supprimer-compte', api_supprimer_compte, True),
+    ('POST', r'/api/admin/verifier-identite', admin_verifier_identite, True),
+    ('POST', r'/api/admin/connexion', admin_connexion, False),
+    ('POST', r'/api/admin/deconnexion', admin_deconnexion, False),
+    ('GET', r'/api/admin/moi', admin_moi, False),
+    ('GET', r'/api/admin/tableau', admin_tableau, False),
+    ('GET', r'/api/admin/joueurs', admin_joueurs, False),
+    ('GET', r'/api/admin/joueurs/(\d+)', admin_joueur, False),
+    ('POST', r'/api/admin/joueurs/(\d+)/mot-de-passe', admin_mdp_provisoire, False),
+    ('POST', r'/api/admin/joueurs/(\d+)/bloquer', admin_bloquer, False),
+    ('POST', r'/api/admin/joueurs/(\d+)/renommer', admin_renommer, False),
+    ('POST', r'/api/admin/joueurs/(\d+)/supprimer', admin_supprimer, False),
+    ('GET', r'/api/admin/cadeaux', admin_cadeaux, False),
+    ('POST', r'/api/admin/cadeaux', admin_cadeau_creer, False),
+    ('POST', r'/api/admin/cadeaux/(\d+)/annuler', admin_cadeau_annuler, False),
+    ('GET', r'/api/admin/annonce', admin_annonce, False),
+    ('POST', r'/api/admin/annonce', admin_annonce_ecrire, False),
+    ('GET', r'/api/admin/journal', admin_journal, False),
+    ('GET', r'/api/admin/admins', admin_admins, False),
+    ('POST', r'/api/admin/admins', admin_admin_creer, False),
+    ('POST', r'/api/admin/admins/(\d+)', admin_admin_modifier, False),
+    ('POST', r'/api/admin/admins/(\d+)/mot-de-passe', admin_admin_mdp, False),
+    ('POST', r'/api/admin/compte/mot-de-passe', admin_compte_mdp, False),
+    ('GET', r'/api/admin/sauvegardes', admin_sauvegardes, False),
+    ('POST', r'/api/admin/sauvegardes', admin_sauvegarde_creer, False),
+    ('GET', r'/api/admin/serveur', admin_serveur, False),
 ]
-RAISONS = {200: 'OK', 201: 'Created', 204: 'No Content', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden',
+RAISONS = {200: 'OK', 201: 'Created', 204: 'No Content', 302: 'Found', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden',
            404: 'Not Found', 405: 'Method Not Allowed', 409: 'Conflict', 413: 'Payload Too Large', 428: 'Precondition Required',
            429: 'Too Many Requests', 500: 'Internal Server Error'}
 _compteur = [0]
+ADMIN_STATIQUE = os.path.join(ICI, 'admin')
+JS_JEU = os.path.normpath(os.path.join(ICI, '..', 'js'))
+
+
+def servir_admin(req):
+    """Les fichiers de la page admin. Les leçons (admin/cours/) sont copiées par deployer.sh ; en local, lues dans ../js."""
+    rel = req.chemin[len('/admin'):].lstrip('/') or 'index.html'
+    if rel.startswith('cours/'):
+        nom = rel[len('cours/'):]
+        if not re.fullmatch(r'cours-[a-z]+\.js', nom):
+            return reponse_json(404, {'erreur': 'Page introuvable.'})
+        chemin = os.path.join(ADMIN_STATIQUE, 'cours', nom)
+        if not os.path.isfile(chemin):
+            chemin = os.path.join(JS_JEU, nom)
+    else:
+        chemin = os.path.normpath(os.path.join(ADMIN_STATIQUE, rel))
+        if not chemin.startswith(ADMIN_STATIQUE + os.sep):
+            return reponse_json(404, {'erreur': 'Page introuvable.'})
+    if not os.path.isfile(chemin):
+        return reponse_json(404, {'erreur': 'Page introuvable.'})
+    with open(chemin, 'rb') as f:
+        corps = f.read()
+    type_ = mimetypes.guess_type(chemin)[0] or 'application/octet-stream'
+    if type_.startswith('text/') or type_ in ('application/javascript', 'text/javascript'):
+        type_ += '; charset=utf-8'
+    return 200, [('Content-Type', type_), ('Content-Length', str(len(corps)))] + entetes_securite(statique=True), [corps]
 
 
 def application(environ, start_response):
@@ -802,44 +1077,79 @@ def application(environ, start_response):
     try:
         if req.methode == 'OPTIONS':
             code, entetes, corps = 204, entetes_cors(req) + entetes_securite(), [b'']
-        elif req.chemin == '/':
-            code, entetes, corps = reponse_json(200, {'nom': 'Serveur Natx Code', 'api': (PREFIXE or '') + '/api/sante'}, req)
+        elif req.chemin in ('/', '/admin'):
+            code, entetes, corps = 302, [('Location', (req.base or '') + '/admin/')] + entetes_securite(), [b'']
+        elif req.chemin.startswith('/admin/'):
+            code, entetes, corps = servir_admin(req)
         else:
             code, entetes, corps = traiter(req)
     except Exception as e:  # jamais de détails techniques vers le navigateur
         print('Erreur serveur :', repr(e), file=sys.stderr)
+        noter_erreur(req.chemin, e)
         code, entetes, corps = reponse_json(500, {'erreur': 'Erreur du serveur.'}, req)
     start_response(f'{code} {RAISONS.get(code, "OK")}', entetes)
     return corps
 
 
+def noter_erreur(route, e):
+    """Garde la trace d'une erreur (type + début du message) pour la page « État du serveur »."""
+    try:
+        db = connexion()
+        try:
+            db.execute('INSERT INTO erreurs(cree_le, route, type, message) VALUES (?,?,?,?)',
+                       (maintenant(), re.sub(r'/\d+', '/N', route)[:80], type(e).__name__, str(e)[:160]))
+            db.execute('DELETE FROM erreurs WHERE id <= (SELECT MAX(id) - 500 FROM erreurs)')
+        finally:
+            db.close()
+    except Exception:
+        pass
+
+
 def traiter(req):
-    for methode, motif, fonction in ROUTES:
+    for methode, motif, fonction, publique in ROUTES:
         m = re.fullmatch(motif, req.chemin)
         if not m or methode != req.methode:
             continue
+        cors = req if publique else None
+        # l'API admin n'accepte que les requêtes venant de sa propre page (pas d'un autre site)
+        if not publique and req.origine and urlparse(req.origine).netloc.lower() != (req.environ.get('HTTP_HOST') or '').lower():
+            return reponse_json(403, {'erreur': 'Origine refusée.'})
         db = connexion()
+        cle_action = None
         try:
             _compteur[0] += 1
             if _compteur[0] % 200 == 1:
                 menage(db)
+            # un même clic (X-Action) n'est jamais exécuté deux fois
+            if not publique and req.methode != 'GET':
+                cle_action = req.entete('X-Action')
+                if cle_action:
+                    if not re.fullmatch(r'[A-Za-z0-9-]{8,64}', cle_action):
+                        cle_action = None
+                        raise Erreur(400, 'Identifiant d\'action invalide.')
+                    if not db.execute('INSERT OR IGNORE INTO actions_faites(cle, cree_le) VALUES (?,?)', (cle_action, maintenant())).rowcount:
+                        cle_action = None
+                        raise Erreur(409, 'Cette action a déjà été faite (double clic ?). Actualise la page.')
             args = [int(g) for g in m.groups()]
-            code, donnees = fonction(req, db, *args)
-            return reponse_json(code, donnees, req)
+            res = fonction(req, db, *args)
+            return reponse_json(res[0], res[1], cors, res[2] if len(res) > 2 else ())
         except Erreur as e:
-            return reponse_json(e.code, {'erreur': e.message, **e.donnees}, req)
+            if cle_action:  # l'action a échoué : on pourra la refaire
+                db.execute('DELETE FROM actions_faites WHERE cle=?', (cle_action,))
+            return reponse_json(e.code, {'erreur': e.message, **e.donnees}, cors)
         finally:
             db.close()
-    if any(re.fullmatch(motif, req.chemin) for _, motif, _ in ROUTES):
+    if any(re.fullmatch(motif, req.chemin) for _, motif, _, _ in ROUTES):
         return reponse_json(405, {'erreur': 'Méthode non autorisée.'}, req)
     return reponse_json(404, {'erreur': 'Introuvable.'}, req)
 
 
 def menage(db):
-    """De temps en temps : vieilles limites et sessions, visites de plus de 400 jours, et une sauvegarde par jour."""
+    """De temps en temps : vieilles limites, sessions et actions, visites de plus de 400 jours, et une sauvegarde par jour."""
     t = maintenant()
     db.execute('DELETE FROM limites WHERE debut < ?', (t - 86400,))
     db.execute('DELETE FROM sessions_admin WHERE expire_le < ?', (t,))
+    db.execute('DELETE FROM actions_faites WHERE cree_le < ?', (t - 86400,))
     db.execute('DELETE FROM visites WHERE jour < ?', (aujourdhui(t - 400 * 86400),))
     try:
         sauvegarde_auto()
@@ -859,10 +1169,11 @@ def faire_sauvegarde(nom=None):
         cible.close()
     finally:
         source.close()
-    # on garde les 14 dernières sauvegardes automatiques
-    autos = sorted(f for f in os.listdir(dossier) if re.fullmatch(r'natxcode-\d{4}-\d{2}-\d{2}\.db', f))
-    for f in autos[:-14]:
-        os.remove(os.path.join(dossier, f))
+    # on garde les 14 dernières sauvegardes automatiques et les 10 dernières manuelles
+    for motif, garder in ((r'natxcode-\d{4}-\d{2}-\d{2}\.db', 14), (r'natxcode-manuelle-.*\.db', 10)):
+        fichiers = sorted(f for f in os.listdir(dossier) if re.fullmatch(motif, f))
+        for f in fichiers[:-garder]:
+            os.remove(os.path.join(dossier, f))
     return chemin
 
 
@@ -893,11 +1204,15 @@ def creer_admin(identifiant, mdp=None):
     if len(mdp) < 10:
         sys.exit('Mot de passe trop court (10 caractères au moins).')
     db = connexion()
-    db.execute("""INSERT INTO admins(identifiant, hash_mdp, cree_le) VALUES (?,?,?)
-        ON CONFLICT(identifiant) DO UPDATE SET hash_mdp=excluded.hash_mdp""", (identifiant, hacher_mdp(mdp), maintenant()))
+    role = 'super_admin' if not db.execute('SELECT 1 FROM admins').fetchone() else 'admin'
+    # compte existant : nouveau mot de passe, rôle gardé, compte réactivé
+    db.execute("""INSERT INTO admins(identifiant, hash_mdp, cree_le, role) VALUES (?,?,?,?)
+        ON CONFLICT(identifiant) DO UPDATE SET hash_mdp=excluded.hash_mdp, actif=1, doit_changer_mdp=0""",
+               (identifiant, hacher_mdp(mdp), maintenant(), role))
     db.execute('DELETE FROM sessions_admin WHERE admin_id=(SELECT id FROM admins WHERE identifiant=?)', (identifiant,))
+    r = db.execute('SELECT role FROM admins WHERE identifiant=?', (identifiant,)).fetchone()['role']
     db.close()
-    print(f'Compte admin « {identifiant} » prêt.')
+    print(f'Compte admin « {identifiant} » prêt ({ROLES.get(r, r)}).')
 
 
 if __name__ == '__main__':
@@ -909,7 +1224,7 @@ if __name__ == '__main__':
         secret()
         connexion().close()
         with make_server('127.0.0.1', port, application, server_class=ServeurMultiTache, handler_class=Silencieux) as s:
-            print(f'Serveur Natx Code : http://127.0.0.1:{port}{PREFIXE}/api/sante')
+            print(f'Serveur LinkCode : http://127.0.0.1:{port}{PREFIXE}/admin/  (API : {PREFIXE}/api/sante)')
             s.serve_forever()
     elif commande == 'creer-admin' and len(sys.argv) > 2:
         # mot de passe tapé au clavier (ou NXC_MDP_ADMIN, seulement pour les tests automatiques)

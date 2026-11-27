@@ -1,4 +1,4 @@
-/* ===== Natx Code — données partagées entre le jeu (app.js) et le panel admin (admin.js) ===== */
+/* ===== LinkCode — données partagées entre le jeu (app.js) et le panel admin (admin.js) ===== */
 window.NATX = (() => {
 'use strict';
 const COURS = window.NATX_COURS || [];

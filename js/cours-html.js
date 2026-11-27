@@ -1,4 +1,4 @@
-/* Natx Code — cours HTML & CSS 🎨
+/* LinkCode — cours HTML & CSS 🎨
    Les exercices « html » affichent un aperçu en direct, puis verif(doc, o) contrôle la page :
    o.css(élément) = styles calculés, o.rgb(texte) = [r, g, b]. Renvoie true ou un message d'aide. */
 window.NATX_COURS = window.NATX_COURS || [];

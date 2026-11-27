@@ -1,4 +1,4 @@
-/* Natx Code — cours JavaScript ⚡
+/* LinkCode — cours JavaScript ⚡
    Les exercices « code » sont vraiment exécutés (console.log est capturé). */
 window.NATX_COURS = window.NATX_COURS || [];
 window.NATX_COURS.push({
@@ -879,7 +879,7 @@ window.NATX_COURS.push({
         { t: "sortie", code: 'const defaut = { son: true, niveau: 1 };\nconst lu = { niveau: 4 };\nconst partie = { ...defaut, ...lu };\nconsole.log(partie.son, partie.niveau);', rep: ["true 4"] },
         { t: "qcm", q: "Pourquoi fusionner avec des valeurs par défaut ?", choix: ["Une vieille sauvegarde n'a peut-être pas toutes les nouvelles infos", "Pour effacer la sauvegarde", "Pour la rendre secrète"], r: 0 },
         { t: "qcm", q: "Est-ce que localStorage est un bon endroit pour un mot de passe ?", choix: ["Non, ce n'est pas sécurisé", "Oui, c'est parfait", "Seulement s'il est court"], r: 0 },
-        { t: "qcm", q: "C'est comme ça que Natx Code garde ta progression !", choix: ["Vrai : dans le localStorage de ton navigateur", "Faux"], r: 0 }
+        { t: "qcm", q: "C'est comme ça que LinkCode garde ta progression !", choix: ["Vrai : dans le localStorage de ton navigateur", "Faux"], r: 0 }
       ] }
   ] },
   // ───────────── UNITÉ 22 ─────────────

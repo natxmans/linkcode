@@ -1,8 +1,9 @@
-# Serveur Natx Code
+# Serveur LinkCode
 
 Comptes joueurs facultatifs (pseudo + mot de passe, **pas d'e-mail ni de vrai nom**), sauvegarde de la partie en ligne
-(pour la retrouver sur un autre appareil), cadeaux et annonce envoyés par l'admin, et l'API de l'onglet
-« 🌐 Serveur » du panel admin (`admin.html`).
+(pour la retrouver sur un autre appareil), cadeaux et annonce envoyés par l'admin, et le **panel admin**
+servi par le serveur lui-même : **https://chrysalide.alwaysdata.net/natxcode/admin/** — même fonctionnement que celui
+de Natx Royale (identifiant + mot de passe, rôles, menu selon le rôle, journal, sauvegardes, état du serveur).
 
 Python 3.9+ et sa bibliothèque standard seulement (WSGI + SQLite).
 
@@ -10,6 +11,7 @@ Python 3.9+ et sa bibliothèque standard seulement (WSGI + SQLite).
 |---|---|
 | `api.py` | tout le serveur (API du jeu + API admin + ligne de commande) |
 | `wsgi.py` | point d'entrée pour l'hébergeur, lit `reglages.env` |
+| `admin/` | le panel admin (`index.html`, `admin.js`, `admin.css` copié de Natx Royale) ; `admin/cours/` = copie des leçons faite par deployer.sh |
 | `reglages-alwaysdata.env` | réglages non secrets (copiés en ligne sous le nom `reglages.env`) |
 | `deployer.sh` | met en ligne / à jour par SSH, puis vérifie |
 | `tests/test_api.py` | tests automatiques (`python -X utf8 natx-code/serveur/tests/test_api.py`) |
@@ -34,7 +36,8 @@ Adresse : **https://chrysalide.alwaysdata.net/natxcode** — fichiers dans `~/na
    - Type : **Python WSGI** — Chemin de l'application : `natxcode-serveur/wsgi.py` — Répertoire de travail : `natxcode-serveur`
    - Paramètres supplémentaires uWSGI : `processes = 1`, `threads = 4`, `enable-threads`, `touch-reload = /home/chrysalide/natxcode-serveur/wsgi.py`
    - Onglet SSL : **Forcer le HTTPS**
-3. Créer le compte admin (Nathan tape lui-même son mot de passe, 10 caractères ou plus) :
+3. Créer le compte admin (Nathan tape lui-même son mot de passe, 10 caractères ou plus) — le tout premier devient
+   **super administrateur** ; les autres admins se créent ensuite dans le panel (page « Administrateurs ») :
    ```
    ssh -t -i ~/.ssh/chrysalide_alwaysdata chrysalide@ssh-chrysalide.alwaysdata.net "cd ~/natxcode-serveur && python3 api.py creer-admin nathan"
    ```
@@ -54,7 +57,11 @@ Mises à jour suivantes : seulement l'étape 1.
 ## 4. Sécurité
 
 - Jeton joueur signé (HMAC) ; changer de mot de passe, « déconnecter tous les appareils » ou un blocage le rendent invalide.
-- Admin : jeton de session aléatoire (haché dans la base), 12 h max, 2 h sans rien faire = déconnecté. Envoyé dans l'en-tête
-  `X-Admin` (le panel est sur un autre site que le serveur, un cookie ne passerait pas). Gardé dans `sessionStorage`.
+- Admin (comme Natx Royale) : cookie de session `nxc_admin` HttpOnly + SameSite=Strict + Secure, limité au chemin `/natxcode/`,
+  12 h max, 2 h sans rien faire = déconnecté ; jeton anti-CSRF sur chaque modification ; `X-Action` contre les doubles clics ;
+  l'API admin refuse les autres sites ; mot de passe redemandé pour les actions graves (supprimer un joueur, créer un admin).
+- Rôles : super administrateur (tout), administrateur (tout sauf admins et sauvegardes), modérateur (voir, bloquer, renommer
+  les joueurs, mot de passe provisoire). Un nouvel admin reçoit un mot de passe provisoire à changer à sa 1re connexion.
+- `admin.html` sur GitHub renvoie vers le panel ; `outils.html` (GitHub) = outils qui ne touchent que la partie d'un navigateur.
 - Limites : 5 comptes/h par connexion, 15 essais de connexion / 15 min, 8 essais admin / 15 min, 240 sauvegardes/h par compte.
 - CORS : seulement `NXC_ORIGINES`. Sauvegarde automatique de la base une fois par jour (14 gardées).

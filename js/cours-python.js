@@ -1,4 +1,4 @@
-/* Natx Code — cours Python 🐍
+/* LinkCode — cours Python 🐍
    Types d'exercices : qcm, ordre, trou, paires, ecrire, sortie (voir app.js) */
 window.NATX_COURS = window.NATX_COURS || [];
 window.NATX_COURS.push({

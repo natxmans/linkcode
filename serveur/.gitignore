@@ -2,3 +2,4 @@ donnees/
 __pycache__/
 *.pyc
 tests/donnees-test*/
+admin/cours/

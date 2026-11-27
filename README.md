@@ -1,4 +1,4 @@
-# Natx Code 🤖
+# LinkCode 🤖
 
 Apprends à coder quelques minutes par jour avec **Bip**, le petit robot violet !
 
@@ -36,7 +36,7 @@ Dans « Ma page », tu choisis les cours de ta page, tu la personnalises et tu p
 
 Sans compte, ta progression reste dans ton navigateur et rien n'est envoyé sur Internet.
 Avec un compte (Profil → Compte en ligne : **juste un pseudo et un mot de passe, pas d'e-mail ni de vrai nom**),
-ta partie est sauvegardée sur le serveur Natx Code et tu la retrouves sur un autre appareil (PC, téléphone…).
+ta partie est sauvegardée sur le serveur LinkCode et tu la retrouves sur un autre appareil (PC, téléphone…).
 Tu peux aussi recevoir des cadeaux de l'équipe, et supprimer ton compte quand tu veux.
 
 ## Les fichiers
@@ -46,5 +46,6 @@ Tu peux aussi recevoir des cadeaux de l'équipe, et supprimer ton compte quand t
 - `js/cours-python.js`, `js/cours-javascript.js`, `js/cours-html.js` — le contenu des leçons
 - `js/commun.js` — listes partagées (succès, tenues, morceaux de page, sauvegarde)
 - `js/app.js` — le moteur du jeu (et le compte en ligne)
-- `admin.html`, `js/admin.js` — le panel admin (protégé par un code ; onglet « Serveur » = comptes en ligne)
-- `serveur/` — le serveur des comptes (Python, voir `serveur/LISEZMOI.md`)
+- `admin.html` — renvoie vers le panel admin, sur le serveur (https://chrysalide.alwaysdata.net/natxcode/admin/)
+- `outils.html`, `js/admin.js` — outils qui ne touchent que la partie d'un navigateur (vérificateur, leçons faites, sauvegarde)
+- `serveur/` — le serveur des comptes et le panel admin (Python, voir `serveur/LISEZMOI.md`)
