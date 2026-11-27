@@ -729,3 +729,61 @@ details.lecon-adm summary { cursor: pointer; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ===== Garde-robe de Bip (cosmétiques : js/cosmetiques.js) ===== */
+.r-commun { --rar: #8a93a3; } .r-rare { --rar: #1fa2ff; } .r-epique { --rar: #a855f7; } .r-legendaire { --rar: #f59e0b; } .r-special { --rar: #22c55e; }
+.garde-robe { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; }
+.gr-moi { position: sticky; top: 84px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
+.gr-moi .bip { width: 150px; margin: 18px 0 6px; }
+.gr-moi p { margin: 0; }
+.gr-moi small { color: var(--texte2); font-size: 13px; }
+.gr-barre { width: 100%; height: 10px; border-radius: 99px; background: var(--fond3); overflow: hidden; }
+.gr-barre i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--primaire), var(--bleu)); }
+.gr-onglets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.gr-onglet { border: 2px solid var(--bord); border-bottom-width: 4px; background: var(--fond); border-radius: 14px; padding: 7px 12px; font-weight: 600; font-size: 14px; }
+.gr-onglet small { color: var(--texte2); font-weight: 500; margin-left: 2px; }
+.gr-onglet:hover { background: var(--fond2); }
+.gr-onglet.actif { border-color: var(--primaire); background: var(--primaire-c); color: var(--primaire-t); }
+.tenue.cosm { border-color: color-mix(in srgb, var(--rar) 45%, var(--bord)); padding-top: 18px; }
+.tenue.cosm .bip { width: 86px; margin-bottom: 4px; }
+.tenue.cosm b { font-size: 15px; line-height: 1.2; }
+.cosm-rarete { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--rar); }
+.tenue.porte { border-color: var(--primaire); }
+.tenue.verrou .bip { filter: grayscale(.85) brightness(.9); opacity: .65; }
+.cosm-quoi { font-size: 12px !important; line-height: 1.25; }
+.surprise { position: relative; width: 170px; margin: 10px auto 4px; }
+.surprise::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--rar) 45%, transparent), transparent 70%); }
+.surprise .bip { position: relative; width: 150px; margin: 0 auto; }
+.modale .cosm-rarete { font-size: 14px; }
+@media (max-width: 760px) {
+  .garde-robe { grid-template-columns: 1fr; }
+  .gr-moi { position: static; }
+  .gr-moi .bip { width: 120px; }
+}
+/* petites animations des cosmétiques */
+.bip .c-scintille { animation: c-scintille 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.bip .c-pulse { animation: c-pulse 2.4s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.bip .c-flotte { animation: c-flotte 2.6s ease-in-out infinite; }
+.bip .c-monte { animation: c-monte 3.2s ease-in-out infinite; }
+.bip .c-tombe { animation: c-tombe 3.4s ease-in-out infinite; }
+.bip .c-flamme { animation: c-flamme .5s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: 50% 100%; }
+.bip .c-helice { animation: c-helice .35s linear infinite; transform-box: fill-box; transform-origin: center; }
+.bip .c-battre { animation: c-battre 1.4s ease-in-out infinite; transform-box: view-box; transform-origin: 20px 56px; }
+.bip .c-battre-d { animation: c-battre-d 1.4s ease-in-out infinite; transform-box: view-box; transform-origin: 100px 56px; }
+.bip .c-orbite { animation: c-tourne 6s linear infinite; transform-box: view-box; transform-origin: 60px 64px; }
+.bip .c-tourne { animation: c-tourne 14s linear infinite; transform-box: view-box; transform-origin: 60px 66px; }
+.bip .c-fumee { animation: c-fumee 2s ease-in-out infinite; }
+.bip .c-filante { animation: c-filante 3s ease-in infinite; }
+.bip .c-d1 { animation-delay: .35s; } .bip .c-d2 { animation-delay: .8s; } .bip .c-d3 { animation-delay: 1.3s; }
+@keyframes c-scintille { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .25; transform: scale(.6); } }
+@keyframes c-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes c-flotte { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes c-monte { 0% { transform: translateY(6px); opacity: 0; } 30%, 70% { opacity: 1; } 100% { transform: translateY(-12px); opacity: 0; } }
+@keyframes c-tombe { 0% { transform: translateY(-8px); opacity: 0; } 30%, 70% { opacity: 1; } 100% { transform: translateY(10px); opacity: 0; } }
+@keyframes c-flamme { from { transform: scaleY(.88); } to { transform: scaleY(1.08); } }
+@keyframes c-helice { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.15); } }
+@keyframes c-battre { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-10deg); } }
+@keyframes c-battre-d { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(10deg); } }
+@keyframes c-tourne { to { transform: rotate(360deg); } }
+@keyframes c-fumee { 0% { opacity: 0; transform: translateY(3px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5px); } }
+@keyframes c-filante { 0% { transform: translate(-10px, -10px); opacity: 0; } 20% { opacity: 1; } 60%, 100% { transform: translate(90px, 40px); opacity: 0; } }

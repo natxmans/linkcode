@@ -370,7 +370,10 @@ function vueSucces() {
     <div class="succes-grille">${SUCCES.map(x => { const ok = !!S.succes[x.id]; return `<div class="succes${ok ? '' : ' bloque'}"><div class="e">${x.e}</div><b>${esc(x.nom)}</b><small>${esc(x.desc)}</small>
       <button class="btn btn-petit ${ok ? 'btn-blanc' : ''}" style="margin-top:8px" data-act="succes" data-id="${x.id}">${ok ? 'Retirer' : 'Débloquer'}</button></div>`; }).join('')}</div>
     <h2 class="adm-section">Tenues de Bip</h2>
-    <div class="adm-actions"><button class="btn btn-petit" data-act="tenues-toutes">🕶️ Donner toutes les tenues</button></div>
+    <div class="adm-actions"><button class="btn btn-petit" data-act="tenues-toutes">🕶️ Donner toutes les couleurs</button>
+      ${window.LINKCODE_COSM ? `<button class="btn btn-petit" data-act="cosm-tous">🎩 Donner tous les cosmétiques (${LINKCODE_COSM.OBJETS.length})</button>
+      <button class="btn btn-petit btn-blanc" data-act="cosm-aucun">Retirer tous les cosmétiques</button>` : ''}</div>
+    <p class="adm-sous">Cosmétiques possédés : ${(S.cosm || []).length} / ${window.LINKCODE_COSM ? LINKCODE_COSM.OBJETS.length : 0} (chapeaux, visage, cou, dos, main, effets, écrans). Les couleurs sont juste en dessous.</p>
     <div class="tenues">${TENUES.map(t => { const a = S.tenues.includes(t.id), porte = S.tenue === t.id; return `<div class="tenue${porte ? ' porte' : ''}">
       <div class="gros-emoji" style="font-size:44px;color:${t.corps}">●</div><b>${esc(t.nom)}</b><small>${a ? (porte ? 'Portée ✔' : 'Achetée') : `Pas achetée · ${t.prix} 💎`}</small>
       <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center">
@@ -492,6 +495,8 @@ const ACTIONS = {
     if (sauver()) rendre();
   },
   'tenue-porter': b => { const id = b.dataset.id; if (!S.tenues.includes(id)) S.tenues.push(id); S.tenue = id; if (sauver('Tenue portée')) rendre(); },
+  'cosm-tous': () => { S.cosm = LINKCODE_COSM.OBJETS.map(o => o.id); if (sauver('Tous les cosmétiques donnés')) rendre(); },
+  'cosm-aucun': () => { S.cosm = []; S.equipe = {}; if (sauver('Cosmétiques retirés')) rendre(); },
   'tenues-toutes': () => { TENUES.forEach(t => { if (!S.tenues.includes(t.id)) S.tenues.push(t.id); }); if (sauver('Toutes les tenues données')) rendre(); },
   'exporter': () => {
     const a = document.createElement('a');

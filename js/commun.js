@@ -39,10 +39,12 @@ const SUCCES = [
   { id: 'chrono', e: '⏱️', nom: 'Éclair', desc: '15 bonnes réponses en défi chrono', test: s => s.stats.chronoMax >= 15 },
   { id: 'nuit', e: '🌙', nom: 'Codeur de nuit', desc: 'Fais une leçon après 21 h', test: s => !!s.stats.nuit },
   { id: 'maitre', e: '👑', nom: 'Maître', desc: 'Termine un cours en entier', test: s => COURS.some(c => pourcentCours(c, s) === 100) },
-  { id: 'style', e: '🕶️', nom: 'Stylé', desc: 'Achète une tenue pour Bip', test: s => s.tenues.length > 1 },
+  { id: 'style', e: '🕶️', nom: 'Stylé', desc: 'Achète un cosmétique pour Bip', test: s => s.tenues.length > 1 || (s.cosm || []).length > 0 },
   { id: 'cinquante', e: '📗', nom: 'Marathonien', desc: 'Termine 50 leçons', test: s => s.stats.lecons >= 50 },
   { id: 'cent', e: '🏆', nom: 'Centurion', desc: 'Termine 100 leçons', test: s => s.stats.lecons >= 100 },
-  { id: 'album', e: '📒', nom: 'Collectionneur', desc: 'Colle 20 autocollants dans ton album', test: s => MORCEAUX.filter(m => m.type === 'autocollant' && fait(s, m.c, m.k)).length >= 20 }
+  { id: 'album', e: '📒', nom: 'Collectionneur', desc: 'Colle 20 autocollants dans ton album', test: s => MORCEAUX.filter(m => m.type === 'autocollant' && fait(s, m.c, m.k)).length >= 20 },
+  { id: 'garderobe', e: '🧥', nom: 'Garde-robe', desc: 'Possède 10 cosmétiques pour Bip', test: s => s.tenues.length - 1 + (s.cosm || []).length >= 10 },
+  { id: 'couturier', e: '🎩', nom: 'Grand couturier', desc: 'Possède 50 cosmétiques pour Bip', test: s => s.tenues.length - 1 + (s.cosm || []).length >= 50 }
 ];
 
 /* ===== Ta page perso : UNE PAGE PAR COURS, 1 leçon = 1 morceau =====
@@ -146,7 +148,7 @@ function defaut() {
   return {
     nom: '', coursActif: null, progres: {}, coffres: {}, xp: 0, xpJours: {}, gemmes: 150,
     vies: MAX_VIES, viesMaj: null, serie: 0, serieMax: 0, dernierJour: null, gels: 0, boostFin: 0,
-    objectif: 20, son: true, theme: 'auto', erreurs: [], succes: {}, tenue: 'classique', tenues: ['classique'],
+    objectif: 20, son: true, theme: 'auto', erreurs: [], succes: {}, tenue: 'classique', tenues: ['classique'], cosm: [], equipe: {},
     stats: { lecons: 0, exos: 0, justes: 0, parfaites: 0, comboMax: 0, corrigees: 0, chronoMax: 0, nuit: false },
     ligue: { semaine: null, xp: 0, niveau: 0, resultat: null }, debut: jour(),
     page: { devise: '', passions: [], couleur: '#7c4dff' }

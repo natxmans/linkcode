@@ -153,13 +153,15 @@ function verifierLigue() {
 
 /* ===== Succès ===== */
 function verifierSucces() {
+  const avant = (S.cosm || []).length;
+  debloquerCosm();
   const nouveaux = SUCCES.filter(x => !S.succes[x.id] && x.test(S));
   nouveaux.forEach((x, i) => {
     S.succes[x.id] = jour();
     S.gemmes += 20;
     setTimeout(() => { toast(x.e, 'Succès débloqué : ' + x.nom, x.desc + ' · +20 💎'); son('succes'); }, 400 + i * 900);
   });
-  if (nouveaux.length) {
+  if (nouveaux.length || (S.cosm || []).length !== avant) {
     sauver();
     const h = $('.barre-haut'); if (h) h.innerHTML = barreHaut();
   }
@@ -196,9 +198,14 @@ function son(type) {
 }
 
 /* ===== Bip le robot ===== */
+// tenue : rien = le Bip du joueur (couleur + cosmétiques portés) ; 'id' = cette couleur + les cosmétiques portés ;
+// { couleur, tete, visage, cou, dos, main, effet, ecran } = un look précis (aperçus de la boutique)
 function bip(humeur = 'content', cls = '', tenue = null) {
-  const t = tenue ? TENUES.find(x => x.id === tenue) : null;
-  const style = t ? ` style="--bip-corps:${t.corps};--bip-fonce:${t.fonce};--bip-yeux:${t.yeux}"` : '';
+  const look = tenue && typeof tenue === 'object' ? tenue : { ...(S.equipe || {}), couleur: tenue };
+  const t = look.couleur ? TENUES.find(x => x.id === look.couleur) : null;
+  const k = window.LINKCODE_COSM ? LINKCODE_COSM.couches(look) : { derriere: '', devant: '', motifEcran: '', antenne: true, ecran: null };
+  const vars = (t ? `--bip-corps:${t.corps};--bip-fonce:${t.fonce};--bip-yeux:${t.yeux};` : '') + (k.ecran ? `--bip-ecran:${k.ecran};` : '');
+  const style = vars ? ` style="${vars}"` : '';
   const yeux = {
     content: '<rect x="40" y="45" width="11" height="18" rx="5.5" class="by"/><rect x="69" y="45" width="11" height="18" rx="5.5" class="by"/>',
     heureux: '<path d="M38 59 q7.5 -12 15 0" class="byl"/><path d="M67 59 q7.5 -12 15 0" class="byl"/>',
@@ -213,17 +220,16 @@ function bip(humeur = 'content', cls = '', tenue = null) {
     wow: '<ellipse cx="60" cy="72" rx="5" ry="5.5" class="by"/>',
     clin: '<path d="M50 69 q10 9 20 0" class="byl"/>'
   }[humeur] || '';
-  return `<svg class="bip ${cls}" viewBox="0 0 120 130" aria-hidden="true"${style}>
-    <line x1="60" y1="12" x2="60" y2="27" stroke="var(--bip-fonce)" stroke-width="5" stroke-linecap="round"/>
-    <circle cx="60" cy="10" r="7" class="bip-led"/>
+  return `<svg class="bip ${cls}" viewBox="0 0 120 130" aria-hidden="true"${style}>${k.derriere}
+    ${k.antenne ? '<line x1="60" y1="12" x2="60" y2="27" stroke="var(--bip-fonce)" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="10" r="7" class="bip-led"/>' : ''}
     <rect x="7" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/>
     <rect x="100" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/>
     <rect x="42" y="98" width="36" height="24" rx="10" fill="var(--bip-fonce)"/>
     <circle cx="60" cy="110" r="4.5" fill="var(--bip-yeux)"/>
     <rect x="15" y="25" width="90" height="76" rx="27" fill="var(--bip-corps)"/>
     <ellipse cx="36" cy="35" rx="10" ry="4" fill="#fff" opacity=".28" transform="rotate(-18 36 35)"/>
-    <rect x="26" y="36" width="68" height="50" rx="17" fill="var(--bip-ecran)"/>
-    ${yeux}${bouche}
+    <rect x="26" y="36" width="68" height="50" rx="17" fill="var(--bip-ecran)"/>${k.motifEcran}
+    ${yeux}${bouche}${k.devant}
   </svg>`;
 }
 const PHRASES_BIP = [
@@ -438,7 +444,7 @@ function rendre() {
   app.innerHTML = `
   <div class="coque">
     <nav class="menu" aria-label="Menu principal">
-      <div class="logo">${bip('content')}<span class="lbl">link<b>code</b></span></div>
+      <div class="logo">${bip('content', '', {})}<span class="lbl">link<b>code</b></span></div>
       ${[['apprendre', '🏠', 'Apprendre'], ['page', '🧩', 'Ma page'], ['entrainement', '💪', 'Entraînement'], ['ligue', '🏆', 'Ligue'], ['boutique', '🛒', 'Boutique'], ['profil', '👤', 'Profil']]
         .map(([id, e, n]) => `<button class="nav-item${vue === id ? ' actif' : ''}" data-action="vue" data-vue="${id}"><span class="ico">${e}</span><span class="lbl">${n}</span></button>`).join('')}
     </nav>
@@ -653,13 +659,61 @@ function vueBoutique() {
   return `<div class="vue-titre"><span class="gros">🛒</span><div><h1>Boutique</h1><p>Tu as <b style="color:var(--bleu)">${S.gemmes} 💎</b>. Gagne des gemmes avec les leçons, les coffres et les succès.</p></div></div>
     <div class="carte">${items.map(it => `<div class="boutique-item"><span class="e">${it.e}</span><div class="txt"><h3>${it.nom}</h3><p>${it.desc}</p></div>
       <button class="btn btn-blanc prix" data-action="acheter" data-item="${it.id}" ${it.off || S.gemmes < it.prix ? 'disabled' : ''}>💎 ${it.prix}</button></div>`).join('')}</div>
-    <h2 class="section-titre">Tenues de Bip</h2>
-    <div class="tenues">${TENUES.map(t => {
-      const a = S.tenues.includes(t.id), porte = S.tenue === t.id;
-      return `<div class="tenue${porte ? ' porte' : ''}">${bip('content', '', t.id)}<b>${t.nom}</b>
-        ${porte ? '<small>Portée ✔</small>' : a ? `<button class="btn btn-petit btn-blanc" data-action="tenue" data-id="${t.id}">Porter</button>`
-          : `<button class="btn btn-petit" data-action="tenue" data-id="${t.id}" ${S.gemmes < t.prix ? 'disabled' : ''}>💎 ${t.prix}</button>`}</div>`;
-    }).join('')}</div>`;
+    ${vueGardeRobe()}`;
+}
+
+/* ----- Garde-robe de Bip (cosmétiques : js/cosmetiques.js) ----- */
+let ongletCosm = 'couleur';
+function vueGardeRobe() {
+  const C = window.LINKCODE_COSM;
+  if (!C) return '';
+  const tousC = C.tous(), nb = tousC.filter(o => C.possede(S, o.id)).length;
+  const liste = tousC.filter(o => o.slot === ongletCosm)
+    .sort((a, b) => C.ORDRE_RARETE.indexOf(a.r) - C.ORDRE_RARETE.indexOf(b.r));
+  const equipe = S.equipe || {};
+  const porteQuelqueChose = Object.keys(equipe).some(k => equipe[k]);
+  const restePourSurprise = tousC.some(o => o.r !== 'special' && !C.possede(S, o.id));
+  const carte = o => {
+    const a = C.possede(S, o.id);
+    const porte = o.slot === 'couleur' ? S.tenue === o.id : equipe[o.slot] === o.id;
+    const look = o.slot === 'couleur' ? { ...equipe, couleur: o.id } : { ...equipe, couleur: S.tenue, [o.slot]: o.id };
+    let bouton;
+    if (o.slot === 'couleur') bouton = porte ? '<small>Portée ✔</small>' : a ? `<button class="btn btn-petit btn-blanc" data-action="tenue" data-id="${o.id}">Porter</button>`
+      : `<button class="btn btn-petit" data-action="tenue" data-id="${o.id}" ${S.gemmes < o.prix ? 'disabled' : ''}>💎 ${o.prix}</button>`;
+    else if (porte) bouton = `<button class="btn btn-petit btn-fantome" data-action="cosm-enlever" data-slot="${o.slot}">Enlever</button>`;
+    else if (a) bouton = `<button class="btn btn-petit btn-blanc" data-action="cosm-porter" data-id="${o.id}">Porter</button>`;
+    else if (o.r === 'special') bouton = `<small class="cosm-quoi">🔒 ${esc(o.quoi || 'Spécial')}</small>`;
+    else bouton = `<button class="btn btn-petit" data-action="cosm-acheter" data-id="${o.id}" ${S.gemmes < o.prix ? 'disabled' : ''}>💎 ${o.prix}</button>`;
+    return `<div class="tenue cosm r-${o.r}${porte ? ' porte' : ''}${!a && o.r === 'special' ? ' verrou' : ''}">${bip('content', '', look)}
+      <b>${esc(o.nom)}</b><span class="cosm-rarete">${C.RARETES[o.r].nom}</span>${bouton}</div>`;
+  };
+  return `<h2 class="section-titre">Garde-robe de Bip</h2>
+    <div class="garde-robe">
+      <div class="carte gr-moi">${bip('heureux', 'flotte')}
+        <p>Collection : <b>${nb} / ${tousC.length}</b></p>
+        <div class="gr-barre"><i style="width:${Math.round(100 * nb / tousC.length)}%"></i></div>
+        <button class="btn btn-or btn-large" data-action="cosm-surprise" ${!restePourSurprise || S.gemmes < C.PRIX_SURPRISE ? 'disabled' : ''}>🎁 Surprise · 💎 ${C.PRIX_SURPRISE}</button>
+        <small>${restePourSurprise ? 'Un cosmétique au hasard que tu n\'as pas encore.' : 'Tu as déjà tout ! 🤯'}</small>
+        ${porteQuelqueChose ? '<button class="lien" data-action="cosm-tout-enlever">Tout enlever</button>' : ''}
+      </div>
+      <div class="gr-liste">
+        <div class="gr-onglets" role="tablist">${C.EMPLACEMENTS.map(e => {
+          const des = tousC.filter(o => o.slot === e.id);
+          return `<button class="gr-onglet${ongletCosm === e.id ? ' actif' : ''}" role="tab" aria-selected="${ongletCosm === e.id}" data-action="cosm-onglet" data-id="${e.id}">${e.e} ${e.nom} <small>${des.filter(o => C.possede(S, o.id)).length}/${des.length}</small></button>`;
+        }).join('')}</div>
+        <div class="tenues">${liste.map(carte).join('')}</div>
+      </div>
+    </div>`;
+}
+// les cosmétiques spéciaux se débloquent tout seuls (cours finis, séries, ligues…)
+function debloquerCosm() {
+  const C = window.LINKCODE_COSM;
+  if (!C) return;
+  S.cosm = S.cosm || [];
+  C.aDebloquer(S).forEach((o, i) => {
+    S.cosm.push(o.id);
+    setTimeout(() => { toast('🎁', 'Nouveau cosmétique : ' + o.nom, (o.quoi || '') + ' · va le porter dans la Boutique !'); son('succes'); }, 600 + i * 900);
+  });
 }
 
 /* ----- Profil ----- */
@@ -820,7 +874,38 @@ const ACTIONS = {
       if (S.gemmes < t.prix) return;
       S.gemmes -= t.prix; S.tenues.push(t.id); son('coffre'); toast('🕶️', `Tenue ${t.nom} achetée !`);
     }
-    S.tenue = t.id; sauver(); rendre(); verifierSucces();
+    S.tenue = t.id; if ($('.voile')) fermerModale(); sauver(); rendre(); verifierSucces();
+  },
+  'cosm-onglet': b => { ongletCosm = b.dataset.id; rendre(); },
+  'cosm-acheter': b => {
+    const o = LINKCODE_COSM.PAR_ID[b.dataset.id];
+    if (!o || o.r === 'special' || LINKCODE_COSM.possede(S, o.id) || S.gemmes < o.prix) return;
+    S.gemmes -= o.prix; S.cosm = S.cosm || []; S.cosm.push(o.id);
+    S.equipe = { ...(S.equipe || {}), [o.slot]: o.id };
+    son('coffre'); toast('🛍️', `${o.nom} acheté !`, 'Bip le porte déjà.');
+    sauver(); rendre(); verifierSucces();
+  },
+  'cosm-porter': b => {
+    const o = LINKCODE_COSM.PAR_ID[b.dataset.id];
+    if (!o || !LINKCODE_COSM.possede(S, o.id)) return;
+    S.equipe = { ...(S.equipe || {}), [o.slot]: o.id };
+    if ($('.voile')) fermerModale();
+    son('clic'); sauver(); rendre();
+  },
+  'cosm-enlever': b => { const e = { ...(S.equipe || {}) }; delete e[b.dataset.slot]; S.equipe = e; son('clic'); sauver(); rendre(); },
+  'cosm-tout-enlever': () => { S.equipe = {}; son('clic'); sauver(); rendre(); },
+  'cosm-surprise': () => {
+    const C = LINKCODE_COSM, o = C.tirage(S);
+    if (!o || S.gemmes < C.PRIX_SURPRISE) return;
+    S.gemmes -= C.PRIX_SURPRISE;
+    if (o.slot === 'couleur') S.tenues.push(o.id); else { S.cosm = S.cosm || []; S.cosm.push(o.id); }
+    sauver(); son('coffre'); confettis(o.r === 'legendaire' ? 90 : o.r === 'epique' ? 60 : 35);
+    const look = o.slot === 'couleur' ? { ...(S.equipe || {}), couleur: o.id } : { ...(S.equipe || {}), couleur: S.tenue, [o.slot]: o.id };
+    modale(`<div class="surprise r-${o.r}">${bip('wow', 'saute', look)}</div><h2>${esc(o.nom)}</h2>
+      <p><span class="cosm-rarete r-${o.r}">${C.RARETES[o.r].nom}</span> · ${esc((C.EMPLACEMENTS.find(e => e.id === o.slot) || {}).nom || '')}</p>
+      <div class="modale-boutons">${o.slot === 'couleur' ? `<button class="btn" data-action="tenue" data-id="${o.id}">Porter maintenant</button>` : `<button class="btn" data-action="cosm-porter" data-id="${o.id}">Porter maintenant</button>`}
+      <button class="btn btn-blanc" data-action="fermer">Plus tard</button></div>`);
+    rendre(); verifierSucces();
   },
   'son': () => { S.son = !S.son; sauver(); rendre(); son('clic'); },
   'reset': () => modale(`${bip('triste')}<h2>Tout effacer ?</h2><p>Ta progression, tes XP, tes gemmes et tes succès seront supprimés de ce navigateur. Impossible d'annuler.</p>
@@ -2179,6 +2264,8 @@ if (!COURS.length) { $('#app').innerHTML = '<p style="padding:24px">Les cours n\
 verifierSerie(); verifierLigue(); majVies(); sauver();
 rendre();
 compteDemarrer();
+// succès et cosmétiques spéciaux déjà mérités (ex. : cours fini avant l'arrivée des cosmétiques)
+if (S.coursActif) setTimeout(verifierSucces, 1200);
 
 // Le panel admin modifie la sauvegarde : on recharge la partie dans les onglets du jeu déjà ouverts.
 window.addEventListener('storage', ev => {
