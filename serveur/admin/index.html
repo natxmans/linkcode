@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>LINKCODE — Administration</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap">
-<link rel="stylesheet" href="admin.css?v=1">
+<title>LinkCode — Administration</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="admin.css?v=2">
 </head>
 <body>
 <!-- Connexion -->
 <main id="ecranConnexion" class="connexion cache">
   <form id="formConnexion" class="carte-connexion" autocomplete="on">
-    <div class="logo">LINK<span>CODE</span></div>
+    <svg class="bip bip-grand" viewBox="0 0 120 130" aria-hidden="true"><line x1="60" y1="12" x2="60" y2="27" stroke="var(--bip-fonce)" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="10" r="7" class="bip-led"/><rect x="7" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/><rect x="100" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/><rect x="42" y="98" width="36" height="24" rx="10" fill="var(--bip-fonce)"/><circle cx="60" cy="110" r="4.5" fill="var(--bip-yeux)"/><rect x="15" y="25" width="90" height="76" rx="27" fill="var(--bip-corps)"/><ellipse cx="36" cy="35" rx="10" ry="4" fill="#fff" opacity=".28" transform="rotate(-18 36 35)"/><rect x="26" y="36" width="68" height="50" rx="17" fill="var(--bip-ecran)"/><rect x="40" y="45" width="11" height="18" rx="5.5" class="by"/><rect x="69" y="45" width="11" height="18" rx="5.5" class="by"/><path d="M51 70 q9 7 18 0" class="byl"/></svg>
+    <div class="logo"><span>link<b>code</b></span></div>
     <p class="sous">Espace administrateur</p>
     <label>Identifiant<input id="identifiant" name="username" autocomplete="username" required maxlength="60"></label>
     <label>Mot de passe<input id="motDePasse" name="password" type="password" autocomplete="current-password" required maxlength="200"></label>
@@ -25,11 +26,11 @@
 <div id="ecranAdmin" class="admin cache">
   <header class="barre-mobile">
     <button id="btnMenu" class="bouton discret" aria-label="Ouvrir le menu" aria-expanded="false">☰</button>
-    <div class="logo petit">LINK<span>CODE</span></div>
+    <div class="logo petit"><svg class="bip" viewBox="0 0 120 130" aria-hidden="true"><line x1="60" y1="12" x2="60" y2="27" stroke="var(--bip-fonce)" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="10" r="7" class="bip-led"/><rect x="7" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/><rect x="100" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/><rect x="42" y="98" width="36" height="24" rx="10" fill="var(--bip-fonce)"/><circle cx="60" cy="110" r="4.5" fill="var(--bip-yeux)"/><rect x="15" y="25" width="90" height="76" rx="27" fill="var(--bip-corps)"/><ellipse cx="36" cy="35" rx="10" ry="4" fill="#fff" opacity=".28" transform="rotate(-18 36 35)"/><rect x="26" y="36" width="68" height="50" rx="17" fill="var(--bip-ecran)"/><rect x="40" y="45" width="11" height="18" rx="5.5" class="by"/><rect x="69" y="45" width="11" height="18" rx="5.5" class="by"/><path d="M51 70 q9 7 18 0" class="byl"/></svg><span>link<b>code</b></span></div>
     <span id="titreMobile" class="titre-mobile"></span>
   </header>
   <aside class="menu" id="menuLateral">
-    <div class="logo petit">LINK<span>CODE</span></div>
+    <div class="logo petit"><svg class="bip" viewBox="0 0 120 130" aria-hidden="true"><line x1="60" y1="12" x2="60" y2="27" stroke="var(--bip-fonce)" stroke-width="5" stroke-linecap="round"/><circle cx="60" cy="10" r="7" class="bip-led"/><rect x="7" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/><rect x="100" y="47" width="13" height="28" rx="6" fill="var(--bip-fonce)"/><rect x="42" y="98" width="36" height="24" rx="10" fill="var(--bip-fonce)"/><circle cx="60" cy="110" r="4.5" fill="var(--bip-yeux)"/><rect x="15" y="25" width="90" height="76" rx="27" fill="var(--bip-corps)"/><ellipse cx="36" cy="35" rx="10" ry="4" fill="#fff" opacity=".28" transform="rotate(-18 36 35)"/><rect x="26" y="36" width="68" height="50" rx="17" fill="var(--bip-ecran)"/><rect x="40" y="45" width="11" height="18" rx="5.5" class="by"/><rect x="69" y="45" width="11" height="18" rx="5.5" class="by"/><path d="M51 70 q9 7 18 0" class="byl"/></svg><span>link<b>code</b></span></div>
     <nav id="navigation" aria-label="Pages de l'administration"></nav>
     <div class="moi">
       <span id="nomAdmin"></span>
@@ -60,6 +61,6 @@
 <script src="cours/cours-python.js?v=1"></script>
 <script src="cours/cours-javascript.js?v=1"></script>
 <script src="cours/cours-html.js?v=1"></script>
-<script type="module" src="admin.js?v=1"></script>
+<script type="module" src="admin.js?v=2"></script>
 </body>
 </html>

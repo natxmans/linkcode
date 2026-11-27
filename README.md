@@ -2,7 +2,9 @@
 
 Apprends à coder quelques minutes par jour avec **Bip**, le petit robot violet !
 
-👉 **Jouer : https://natxmans.github.io/natx-code/**
+👉 **Jouer : https://natxmans.github.io/linkcode/**
+
+(L'ancienne adresse natxmans.github.io/natx-code renvoie ici, et la progression est gardée.)
 
 ## Les cours
 

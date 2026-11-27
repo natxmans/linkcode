@@ -1,4 +1,4 @@
-// Espace administrateur de LINKCODE (même fonctionnement que celui de NATX ROYALE).
+// Espace administrateur de LinkCode (même fonctionnement que celui de NATX ROYALE).
 // Aucun secret ici : la session est un cookie HttpOnly posé par le serveur ; chaque modification envoie le jeton
 // anti-CSRF reçu à la connexion et un identifiant d'action (X-Action) contre les doubles clics.
 // Le menu ne montre que ce que le rôle permet, mais c'est le SERVEUR qui vérifie la permission à chaque requête.
@@ -6,7 +6,7 @@
 const $ = s => document.querySelector(s);
 const VRAIE_ADRESSE = 'https://chrysalide.alwaysdata.net/natxcode/admin/';
 const BASE_API = new URL('../api/admin', location.href).pathname;
-const JEU = 'https://natxmans.github.io/natx-code/';
+const JEU = 'https://natxmans.github.io/linkcode/';
 const COURS = window.NATX_COURS || [];
 let CSRF = null, MOI = null;
 const PERM = p => !!MOI && MOI.permissions.includes(p);
@@ -47,7 +47,7 @@ async function api(methode, chemin, corps) {
     body: corps ? JSON.stringify(corps) : undefined,
   });
   let d = {};
-  try { d = await r.json(); } catch (e) { d = { erreur: `Ce n'est pas le serveur LINKCODE (erreur ${r.status}). Ouvre ${VRAIE_ADRESSE}` }; }
+  try { d = await r.json(); } catch (e) { d = { erreur: `Ce n'est pas le serveur LinkCode (erreur ${r.status}). Ouvre ${VRAIE_ADRESSE}` }; }
   if (r.status === 401 && chemin !== '/connexion') { montrerConnexion(d.erreur); throw new Error(d.erreur || 'Connexion nécessaire.'); }
   if (!r.ok) { const e = new Error(d.erreur || 'Erreur ' + r.status); e.code = r.status; throw e; }
   return d;
@@ -263,7 +263,7 @@ async function vueTableau() {
       carteStat('Serveur', d.serveur.erreurs_24h ? `⚠️ ${d.serveur.erreurs_24h} erreur(s)` : '✅ OK', d.serveur.erreurs_24h ? 'rouge' : 'vert', 'démarré il y a ' + duree(d.serveur.depuis_s)),
       carteStat('Sauvegardes', d.sauvegardes.nb ? nombre(d.sauvegardes.nb) : 'aucune', d.sauvegardes.nb ? 'vert' : 'rouge', d.sauvegardes.derniere ? 'dernière : ' + date(d.sauvegardes.derniere) : 'pas encore faite')),
     a && a.active ? el('p', { class: 'alerte' }, '📢 Annonce affichée dans le jeu : « ' + a.texte + ' »') : null,
-    panneau('Joueurs par jour (14 jours)', barres([{ nom: 'Joueurs', valeurs: jours }], ['#4fd1ff'])),
+    panneau('Joueurs par jour (14 jours)', barres([{ nom: 'Joueurs', valeurs: jours }], ['#7c4dff'])),
     panneau('🏆 Top 10 en XP', tableau(['Joueur', 'XP', 'Leçons', 'Série', 'Vu'],
       d.top.map(j => el('tr', {}, el('td', {}, lienJoueur(j)), el('td', {}, nombre(j.xp)), el('td', {}, j.lecons), el('td', {}, '🔥 ' + j.serie), el('td', {}, ilYa(j.vu_le)))),
       'Aucun compte joueur pour l\'instant.')),
