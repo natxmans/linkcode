@@ -787,3 +787,7 @@ details.lecon-adm summary { cursor: pointer; font-weight: 600; }
 @keyframes c-tourne { to { transform: rotate(360deg); } }
 @keyframes c-fumee { 0% { opacity: 0; transform: translateY(3px); } 50% { opacity: 1; } 100% { opacity: 0; transform: translateY(-5px); } }
 @keyframes c-filante { 0% { transform: translate(-10px, -10px); opacity: 0; } 20% { opacity: 1; } 60%, 100% { transform: translate(90px, 40px); opacity: 0; } }
+.gr-reste { font-size: 13px; line-height: 1.35; color: var(--texte2); background: var(--fond2); border: 2px dashed var(--bord); border-radius: 14px; padding: 9px 10px; }
+.gr-reste b { color: var(--vert-t); }
+.gr-reste .lien { display: block; margin: 4px auto 0; padding: 4px; font-size: 13px; }
+.gr-onglet-special { border-color: color-mix(in srgb, #22c55e 55%, var(--bord)); }

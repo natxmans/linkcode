@@ -668,7 +668,8 @@ function vueGardeRobe() {
   const C = window.LINKCODE_COSM;
   if (!C) return '';
   const tousC = C.tous(), nb = tousC.filter(o => C.possede(S, o.id)).length;
-  const liste = tousC.filter(o => o.slot === ongletCosm)
+  const speciaux = tousC.filter(o => o.r === 'special'), speciauxRestants = speciaux.filter(o => !C.possede(S, o.id)).length;
+  const liste = (ongletCosm === 'speciaux' ? speciaux.slice().sort((a, b) => C.possede(S, a.id) - C.possede(S, b.id)) : tousC.filter(o => o.slot === ongletCosm))
     .sort((a, b) => C.ORDRE_RARETE.indexOf(a.r) - C.ORDRE_RARETE.indexOf(b.r));
   const equipe = S.equipe || {};
   const porteQuelqueChose = Object.keys(equipe).some(k => equipe[k]);
@@ -693,14 +694,16 @@ function vueGardeRobe() {
         <p>Collection : <b>${nb} / ${tousC.length}</b></p>
         <div class="gr-barre"><i style="width:${Math.round(100 * nb / tousC.length)}%"></i></div>
         <button class="btn btn-or btn-large" data-action="cosm-surprise" ${!restePourSurprise || S.gemmes < C.PRIX_SURPRISE ? 'disabled' : ''}>🎁 Surprise · 💎 ${C.PRIX_SURPRISE}</button>
-        <small>${restePourSurprise ? 'Un cosmétique au hasard que tu n\'as pas encore.' : 'Tu as déjà tout ! 🤯'}</small>
+        <small>${restePourSurprise ? 'Un cosmétique au hasard que tu n\'as pas encore.' : speciauxRestants ? 'Tu as tout ce qui s\'achète ! 🤯' : 'Tu as vraiment TOUT ! 🏆'}</small>
+        ${speciauxRestants ? `<div class="gr-reste">🔒 Il te reste <b>${speciauxRestants} cosmétique${speciauxRestants > 1 ? 's' : ''} spécia${speciauxRestants > 1 ? 'ux' : 'l'}</b> : ils ne s'achètent pas et ne sortent pas de la boîte surprise, ils se gagnent en jouant.
+          ${ongletCosm === 'speciaux' ? '' : '<button class="lien" data-action="cosm-onglet" data-id="speciaux">Voir comment les gagner</button>'}</div>` : ''}
         ${porteQuelqueChose ? '<button class="lien" data-action="cosm-tout-enlever">Tout enlever</button>' : ''}
       </div>
       <div class="gr-liste">
         <div class="gr-onglets" role="tablist">${C.EMPLACEMENTS.map(e => {
           const des = tousC.filter(o => o.slot === e.id);
           return `<button class="gr-onglet${ongletCosm === e.id ? ' actif' : ''}" role="tab" aria-selected="${ongletCosm === e.id}" data-action="cosm-onglet" data-id="${e.id}">${e.e} ${e.nom} <small>${des.filter(o => C.possede(S, o.id)).length}/${des.length}</small></button>`;
-        }).join('')}</div>
+        }).join('')}<button class="gr-onglet gr-onglet-special${ongletCosm === 'speciaux' ? ' actif' : ''}" role="tab" aria-selected="${ongletCosm === 'speciaux'}" data-action="cosm-onglet" data-id="speciaux">🔒 Spéciaux <small>${speciaux.length - speciauxRestants}/${speciaux.length}</small></button></div>
         <div class="tenues">${liste.map(carte).join('')}</div>
       </div>
     </div>`;
